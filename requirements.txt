@@ -9,4 +9,4 @@ python-docx>=1.1
 beautifulsoup4>=4.12
 curl_cffi>=0.7
 requests>=2.31
-playwright>=1.45
+patchright>=1.45

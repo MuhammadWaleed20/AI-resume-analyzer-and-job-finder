@@ -1,4 +1,4 @@
-"""Dedicated LinkedIn (paginated guest API) and Indeed (L2 + Playwright fallback) scrapers with email extraction."""
+"""Multi-portal scrapers: LinkedIn, Indeed, RemoteOK, Remotive, Himalayas, WWR, Greenhouse, Rozee.pk."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import os
 import random
 import re
 import time
+import xml.etree.ElementTree as ET
 from urllib.parse import quote_plus
 
 from bs4 import BeautifulSoup
@@ -27,17 +28,26 @@ LI_EXP_MAP = {"internship": "1", "entry": "2", "associate": "3", "mid": "4", "di
 INDEED_DATE_MAP = {"24h": "1", "week": "7", "month": "30"}
 
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
+GREENHOUSE_COMPANIES = ["stripe", "airbnb", "cloudflare", "gitlab", "vercel", "anthropic"]
+WWR_FEEDS = [
+    "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+    "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
+]
 
 
 def _extract_emails(text: str) -> str:
-    """Extract unique public contact emails from job descriptions, skipping noreply/placeholder addresses."""
     found = sorted(set(EMAIL_RE.findall(text or "")))
     clean = [
-        e for e in found
+        e
+        for e in found
         if not e.lower().startswith(("noreply", "no-reply", "donotreply", "example@"))
         and not e.lower().endswith((".png", ".jpg", ".jpeg", ".svg", ".webp"))
     ]
     return "; ".join(clean)
+
+
+def _strip_html(html: str) -> str:
+    return BeautifulSoup(html, "html.parser").get_text(" ", strip=True) if html else ""
 
 
 def _session():
@@ -53,7 +63,7 @@ def _session():
         return s
 
 
-def _pace(lo: float = 0.7, hi: float = 1.6) -> None:
+def _pace(lo: float = 0.6, hi: float = 1.4) -> None:
     time.sleep(random.uniform(lo, hi))
 
 
@@ -67,24 +77,23 @@ def _get(session, url: str, extra_headers: dict | None = None, retries: int = 3)
             if resp.status_code == 200:
                 return resp
             if resp.status_code in {429, 503, 999}:
-                time.sleep(attempt * 2.2 + random.uniform(0.3, 1.0))
+                time.sleep(attempt * 2.0 + random.uniform(0.3, 0.9))
                 continue
             return resp
         except Exception:
-            time.sleep(attempt * 1.2)
+            time.sleep(attempt * 1.1)
     return None
 
 
 def scrape_linkedin(
     keywords: str,
     location: str = "",
-    limit: int = 20,
+    limit: int = 15,
     date_posted: str = "week",
     work_type: str = "",
     experience: str = "",
     include_details: bool = True,
 ) -> list[JobItem]:
-    """Scrape public LinkedIn job postings with pagination (start=0, 25, 50...) and email extraction."""
     s = _session()
     jobs: list[JobItem] = []
     seen: set[str] = set()
@@ -111,7 +120,7 @@ def scrape_linkedin(
             if not cards:
                 break
 
-            added_this_page = 0
+            added = 0
             for card in cards:
                 if len(jobs) >= limit:
                     break
@@ -138,7 +147,7 @@ def scrape_linkedin(
 
                 desc, seniority = "", ""
                 if include_details:
-                    _pace(0.6, 1.3)
+                    _pace(0.5, 1.1)
                     d_resp = _get(s, f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{jid}")
                     if d_resp and d_resp.status_code == 200:
                         ds = BeautifulSoup(d_resp.text, "html.parser")
@@ -169,12 +178,12 @@ def scrape_linkedin(
                         search_query=keywords,
                     )
                 )
-                added_this_page += 1
+                added += 1
 
-            if added_this_page == 0:
+            if added == 0:
                 break
             start += 25
-            _pace(1.0, 2.0)
+            _pace(0.9, 1.8)
     finally:
         s.close()
     return jobs
@@ -207,12 +216,7 @@ def _parse_indeed_html(html: str, base_domain: str, keywords: str, limit: int) -
                 if not jk or jk in seen:
                     continue
                 seen.add(jk)
-                snippet = BeautifulSoup(str(r.get("snippet", "")), "html.parser").get_text(" ", strip=True)
-                salary = ""
-                if isinstance(r.get("extractedSalary"), dict):
-                    es = r["extractedSalary"]
-                    if es.get("min") or es.get("max"):
-                        salary = f"{es.get('min', '')}-{es.get('max', '')} {es.get('type', '')}".strip()
+                snippet = _strip_html(str(r.get("snippet", "")))
                 jobs.append(
                     JobItem(
                         job_id=f"ind_{jk}",
@@ -222,7 +226,6 @@ def _parse_indeed_html(html: str, base_domain: str, keywords: str, limit: int) -
                         location=str(r.get("formattedLocation") or "").strip(),
                         posted_date=str(r.get("formattedRelativeTime") or "").strip(),
                         work_type="remote" if "remote" in str(r.get("formattedLocation", "")).lower() else "",
-                        salary=salary,
                         contact_email=_extract_emails(snippet),
                         url=f"{base_domain}/viewjob?jk={jk}",
                         description=snippet,
@@ -249,7 +252,6 @@ def _parse_indeed_html(html: str, base_domain: str, keywords: str, limit: int) -
         if jk in seen:
             continue
         seen.add(jk)
-        title = a.get_text(" ", strip=True)
         comp = card.select_one("span[data-testid='company-name'], span.companyName")
         loc = card.select_one("div[data-testid='text-location'], div.companyLocation")
         snip = card.select_one("div.job-snippet, ul")
@@ -258,7 +260,7 @@ def _parse_indeed_html(html: str, base_domain: str, keywords: str, limit: int) -
             JobItem(
                 job_id=f"ind_{jk}",
                 portal="indeed",
-                title=title,
+                title=a.get_text(" ", strip=True),
                 company=comp.get_text(strip=True) if comp else "",
                 location=loc.get_text(strip=True) if loc else "",
                 work_type="remote" if "remote" in (loc.get_text(strip=True).lower() if loc else "") else "",
@@ -271,13 +273,7 @@ def _parse_indeed_html(html: str, base_domain: str, keywords: str, limit: int) -
     return jobs
 
 
-def scrape_indeed(
-    keywords: str,
-    location: str = "",
-    limit: int = 20,
-    date_posted: str = "week",
-) -> tuple[list[JobItem], str]:
-    """Scrape Indeed via curl_cffi L2, with optional Playwright headed fallback if Cloudflare blocks."""
+def scrape_indeed(keywords: str, location: str = "", limit: int = 15, date_posted: str = "week") -> tuple[list[JobItem], str]:
     base = _indeed_domain(location)
     params = [f"q={quote_plus(keywords)}"]
     if location:
@@ -296,21 +292,268 @@ def scrape_indeed(
     finally:
         s.close()
 
-    headed = os.getenv("INDEED_HEADED_FALLBACK", "0").strip() == "1"
-    if not headed:
-        return [], "blocked_by_cloudflare (set INDEED_HEADED_FALLBACK=1 in .env to solve Turnstile once)"
+    if os.getenv("INDEED_HEADED_FALLBACK", "0").strip() != "1":
+        return [], "blocked_by_cloudflare"
 
     try:
-        from playwright.sync_api import sync_playwright
+        try:
+            from patchright.sync_api import sync_playwright
+            engine = "patchright"
+        except ImportError:
+            from playwright.sync_api import sync_playwright
+            engine = "playwright"
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=False)
-            page = browser.new_page(user_agent=HEADERS["User-Agent"])
+            try:
+                browser = p.chromium.launch(headless=False, channel="chrome")
+            except Exception:
+                browser = p.chromium.launch(headless=False)
+            page = browser.new_page()
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
-            page.wait_for_timeout(8000)
+            try:
+                page.wait_for_selector("div.job_seen_beacon, td.resultContent", timeout=30000)
+            except Exception:
+                pass
             html = page.content()
             browser.close()
             parsed = _parse_indeed_html(html, base, keywords, limit)
-            return parsed, ("ok_playwright" if parsed else "cloudflare_not_passed")
+            return parsed, (f"ok_{engine}" if parsed else f"cloudflare_not_passed ({engine})")
     except Exception as exc:
-        return [], f"playwright_error: {exc}"
+        return [], f"fallback_error: {exc}"
+
+
+def scrape_remoteok(keywords: str, limit: int = 15) -> list[JobItem]:
+    s = _session()
+    try:
+        resp = _get(s, "https://remoteok.com/api")
+        if not resp or resp.status_code != 200:
+            return []
+        tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", keywords) if len(t) > 1]
+        out: list[JobItem] = []
+        for item in resp.json()[1:]:
+            if not isinstance(item, dict) or not item.get("position"):
+                continue
+            blob = f"{item.get('position', '')} {' '.join(item.get('tags', []))} {item.get('description', '')}".lower()
+            if tokens and not any(t in blob for t in tokens):
+                continue
+            desc = _strip_html(str(item.get("description", "")))
+            out.append(
+                JobItem(
+                    job_id=f"rok_{item.get('id', len(out))}",
+                    portal="remoteok",
+                    title=str(item.get("position", "")).strip(),
+                    company=str(item.get("company", "")).strip(),
+                    location=str(item.get("location") or "Remote").strip(),
+                    posted_date=str(item.get("date", ""))[:10],
+                    work_type="remote",
+                    contact_email=_extract_emails(desc),
+                    url=str(item.get("url") or item.get("apply_url") or ""),
+                    description=desc,
+                    search_query=keywords,
+                )
+            )
+            if len(out) >= limit:
+                break
+        return out
+    except Exception:
+        return []
+    finally:
+        s.close()
+
+
+def scrape_remotive(keywords: str, limit: int = 15) -> list[JobItem]:
+    s = _session()
+    try:
+        resp = _get(s, f"https://remotive.com/api/remote-jobs?search={quote_plus(keywords)}&limit={limit}")
+        if not resp or resp.status_code != 200:
+            return []
+        out: list[JobItem] = []
+        for item in resp.json().get("jobs", [])[:limit]:
+            desc = _strip_html(str(item.get("description", "")))
+            out.append(
+                JobItem(
+                    job_id=f"rem_{item.get('id', len(out))}",
+                    portal="remotive",
+                    title=str(item.get("title", "")).strip(),
+                    company=str(item.get("company_name", "")).strip(),
+                    location=str(item.get("candidate_required_location") or "Remote").strip(),
+                    posted_date=str(item.get("publication_date", ""))[:10],
+                    work_type="remote",
+                    contact_email=_extract_emails(desc),
+                    url=str(item.get("url", "")),
+                    description=desc,
+                    search_query=keywords,
+                )
+            )
+        return out
+    except Exception:
+        return []
+    finally:
+        s.close()
+
+
+def scrape_himalayas(keywords: str, limit: int = 15) -> list[JobItem]:
+    s = _session()
+    try:
+        resp = _get(s, f"https://himalayas.app/jobs/api/search?q={quote_plus(keywords)}&sort=recent")
+        if not resp or resp.status_code != 200:
+            return []
+        out: list[JobItem] = []
+        for item in resp.json().get("jobs", [])[:limit]:
+            desc = _strip_html(str(item.get("description", "")))
+            locs = item.get("locationRestrictions") or ["Worldwide"]
+            sen = item.get("seniority") or []
+            out.append(
+                JobItem(
+                    job_id=f"him_{item.get('guid', len(out))}",
+                    portal="himalayas",
+                    title=str(item.get("title", "")).strip(),
+                    company=str(item.get("companyName", "")).strip(),
+                    location=", ".join(locs[:3]) if isinstance(locs, list) else str(locs),
+                    posted_date=str(item.get("pubDate", ""))[:10],
+                    work_type="remote",
+                    seniority=", ".join(sen) if isinstance(sen, list) else str(sen),
+                    contact_email=_extract_emails(desc),
+                    url=str(item.get("applicationLink") or item.get("guid") or ""),
+                    description=desc,
+                    search_query=keywords,
+                )
+            )
+        return out
+    except Exception:
+        return []
+    finally:
+        s.close()
+
+
+def scrape_wwr(keywords: str, limit: int = 15) -> list[JobItem]:
+    s = _session()
+    out: list[JobItem] = []
+    seen: set[str] = set()
+    tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", keywords) if len(t) > 1]
+    try:
+        for feed_url in WWR_FEEDS:
+            if len(out) >= limit:
+                break
+            resp = _get(s, feed_url)
+            if not resp or resp.status_code != 200:
+                continue
+            xml_root = ET.fromstring(resp.text)
+            for item in xml_root.findall(".//item"):
+                if len(out) >= limit:
+                    break
+                raw_title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                if not raw_title or link in seen:
+                    continue
+                seen.add(link)
+                company, title = ([p.strip() for p in raw_title.split(":", 1)] if ":" in raw_title else ("", raw_title))
+                desc = _strip_html(item.findtext("description") or "")
+                if tokens and not any(t in f"{title} {desc[:500]}".lower() for t in tokens):
+                    continue
+                out.append(
+                    JobItem(
+                        job_id=f"wwr_{abs(hash(link)) % 10**9}",
+                        portal="wwr",
+                        title=title,
+                        company=company,
+                        location=(item.findtext("region") or "Remote").strip(),
+                        posted_date=(item.findtext("pubDate") or "")[:16],
+                        work_type="remote",
+                        contact_email=_extract_emails(desc),
+                        url=link,
+                        description=desc,
+                        search_query=keywords,
+                    )
+                )
+    except Exception:
+        pass
+    finally:
+        s.close()
+    return out
+
+
+def scrape_greenhouse(keywords: str, limit: int = 15) -> list[JobItem]:
+    s = _session()
+    out: list[JobItem] = []
+    tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", keywords) if len(t) > 1]
+    try:
+        for slug in GREENHOUSE_COMPANIES:
+            if len(out) >= limit:
+                break
+            resp = _get(s, f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true")
+            if not resp or resp.status_code != 200:
+                continue
+            for item in resp.json().get("jobs", []):
+                title = str(item.get("title", "")).strip()
+                desc = _strip_html(str(item.get("content", "")))
+                if tokens and not any(t in f"{title} {desc[:500]}".lower() for t in tokens):
+                    continue
+                loc = (item.get("location") or {}).get("name", "")
+                out.append(
+                    JobItem(
+                        job_id=f"gh_{slug}_{item.get('id', len(out))}",
+                        portal="greenhouse",
+                        title=title,
+                        company=slug.title(),
+                        location=loc,
+                        posted_date=str(item.get("updated_at", ""))[:10],
+                        work_type="remote" if "remote" in loc.lower() else "",
+                        contact_email=_extract_emails(desc),
+                        url=str(item.get("absolute_url", "")),
+                        description=desc,
+                        search_query=keywords,
+                    )
+                )
+                if len(out) >= limit:
+                    break
+    except Exception:
+        pass
+    finally:
+        s.close()
+    return out
+
+
+def scrape_rozee(keywords: str, location: str = "", limit: int = 15) -> list[JobItem]:
+    s = _session()
+    out: list[JobItem] = []
+    try:
+        resp = _get(s, f"https://www.rozee.pk/job/jsearch/q/{quote_plus(keywords)}")
+        if not resp or resp.status_code != 200:
+            return []
+        soup = BeautifulSoup(resp.text, "html.parser")
+        seen: set[str] = set()
+        for a in soup.select("a[href*='-jobs-']"):
+            href = a.get("href", "")
+            if not href or href in seen:
+                continue
+            title = a.get_text(" ", strip=True)
+            if len(title) < 4:
+                continue
+            seen.add(href)
+            full_url = href if href.startswith("http") else f"https://www.rozee.pk{href}"
+            m = re.search(r"-(\d+)(?:\.html)?$", full_url)
+            jid = m.group(1) if m else str(len(out))
+            card = a.find_parent(["div", "article", "li"])
+            card_text = card.get_text(" | ", strip=True) if card else ""
+            out.append(
+                JobItem(
+                    job_id=f"roz_{jid}",
+                    portal="rozee",
+                    title=title,
+                    company="",
+                    location=location or "Pakistan",
+                    work_type="remote" if "remote" in card_text.lower() else "",
+                    contact_email=_extract_emails(card_text),
+                    url=full_url,
+                    description=card_text[:500],
+                    search_query=keywords,
+                )
+            )
+            if len(out) >= limit:
+                break
+    except Exception:
+        pass
+    finally:
+        s.close()
+    return out

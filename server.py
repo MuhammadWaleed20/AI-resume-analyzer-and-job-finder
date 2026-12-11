@@ -1,4 +1,4 @@
-"""FastAPI backend with real-time SSE agent streaming, email CSV export, and static SPA hosting."""
+"""FastAPI backend: SSE agent streaming, multi-portal scraping, AI email drafting & SMTP CV sending."""
 
 from __future__ import annotations
 
@@ -17,13 +17,14 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from src.agent import run_job_agent, tailor_for_job
-from src.models import JobItem, RankedJob
+from src.agent import draft_application_email, run_job_agent
+from src.mailer import send_application_email, test_smtp_connection
+from src.models import CandidateProfile, JobItem, RankedJob
 from src.resume_parser import extract_resume_text
 
 load_dotenv()
 
-app = FastAPI(title="JobHunt AI Agent")
+app = FastAPI(title="JobHunt AI Agent Pro")
 STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -35,44 +36,67 @@ def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+class TestSmtpRequest(BaseModel):
+    smtp_host: str
+    smtp_port: int = 587
+    smtp_user: str
+    smtp_password: str
+
+
+@app.post("/api/test-smtp")
+def api_test_smtp(req: TestSmtpRequest):
+    try:
+        return test_smtp_connection(req.smtp_host, req.smtp_port, req.smtp_user, req.smtp_password)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/run")
 async def start_run(
     resume: UploadFile = File(...),
-    use_linkedin: bool = Form(True),
-    use_indeed: bool = Form(True),
+    portals: str = Form("linkedin,remoteok,remotive,himalayas,wwr,greenhouse,rozee"),
     location: str = Form(""),
     work_type: str = Form(""),
     date_posted: str = Form("week"),
-    limit: int = Form(20),
+    limit: int = Form(15),
 ):
-    data = await resume.read()
+    cv_bytes = await resume.read()
+    cv_filename = resume.filename or "resume.pdf"
     try:
-        resume_text = extract_resume_text(data, resume.filename or "resume.pdf")
+        resume_text = extract_resume_text(cv_bytes, cv_filename)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if len(resume_text) < 30:
         raise HTTPException(status_code=400, detail="Could not extract enough text from this resume.")
 
+    portal_list = [p.strip() for p in portals.split(",") if p.strip()]
     run_id = uuid.uuid4().hex[:12]
     q: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
-    RUNS[run_id] = {"queue": q, "resume_text": resume_text, "ranked": []}
+    RUNS[run_id] = {
+        "queue": q,
+        "resume_text": resume_text,
+        "cv_bytes": cv_bytes,
+        "cv_filename": cv_filename,
+        "profile": None,
+        "ranked": [],
+    }
 
     def _worker():
         def emit(event: str, payload: dict[str, Any]) -> None:
             q.put((event, payload))
 
         try:
-            _, ranked = run_job_agent(
+            profile, ranked = run_job_agent(
                 resume_text=resume_text,
-                use_linkedin=use_linkedin,
-                use_indeed=use_indeed,
+                portals=portal_list,
                 location_override=location,
                 work_type=work_type,
                 date_posted=date_posted,
                 limit_per_portal=limit,
                 emit=emit,
             )
+            RUNS[run_id]["profile"] = profile
             RUNS[run_id]["ranked"] = ranked
             emit("done", {"total": len(ranked)})
         except Exception as exc:
@@ -101,20 +125,55 @@ def stream_run(run_id: str):
     return StreamingResponse(event_gen(), media_type="text/event-stream")
 
 
-class TailorRequest(BaseModel):
+class DraftEmailRequest(BaseModel):
     run_id: str
     job: JobItem
 
 
-@app.post("/api/tailor")
-def api_tailor(req: TailorRequest):
+@app.post("/api/draft-email")
+def api_draft_email(req: DraftEmailRequest):
     run = RUNS.get(req.run_id)
     if not run:
-        raise HTTPException(status_code=404, detail="Run session expired")
+        raise HTTPException(status_code=404, detail="Session expired. Please run the agent again.")
+    profile = run.get("profile") or CandidateProfile()
     try:
-        return tailor_for_job(run["resume_text"], req.job)
+        return draft_application_email(run["resume_text"], profile, req.job)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+class SendEmailRequest(BaseModel):
+    run_id: str
+    to_email: str
+    subject: str
+    body: str
+    smtp_host: str = ""
+    smtp_port: int = 0
+    smtp_user: str = ""
+    smtp_password: str = ""
+    sender_name: str = ""
+
+
+@app.post("/api/send-email")
+def api_send_email(req: SendEmailRequest):
+    run = RUNS.get(req.run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Session expired. Please run the agent again.")
+    try:
+        return send_application_email(
+            to_email=req.to_email,
+            subject=req.subject,
+            body=req.body,
+            cv_bytes=run["cv_bytes"],
+            cv_filename=run["cv_filename"],
+            smtp_host=req.smtp_host,
+            smtp_port=req.smtp_port,
+            smtp_user=req.smtp_user,
+            smtp_password=req.smtp_password,
+            sender_name=req.sender_name,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/export/{run_id}")

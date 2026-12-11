@@ -1,1 +1,1 @@
-"""JobHunt AI Agent core package."""
+"""JobHunt AI Agent Pro core package."""

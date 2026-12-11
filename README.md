@@ -1,11 +1,12 @@
-# JobHunt AI Agent v2 (LinkedIn + Indeed + Gemini)
+# JobHunt AI Agent Pro (v4)
 
-An autonomous **Gemini tool-calling AI Agent** with a modern **FastAPI + Tailwind/Alpine.js** real-time streaming UI.
+An autonomous **Gemini tool-calling Job Hunt & Auto-Apply Agent** with a modern **FastAPI + Tailwind/Alpine.js** SaaS command-center UI.
 
-## What's New in v2
-- **Auto-retry & model fallback** (`gemini-2.5-flash` -> `gemini-2.0-flash` -> `gemini-2.5-flash-lite`) on 503/429 spikes.
-- **Paginated LinkedIn scraping** (`start=0, 25, 50...`) supporting up to **50 jobs per portal** (default 20).
-- **Automatic contact email extraction** (`contact_email`) from job descriptions into both the UI cards and `matched_jobs.csv`.
+## Key Features
+- **6+ Live Job Portals:** LinkedIn (paginated guest API), Indeed (L2 + Patchright fallback), RemoteOK, Remotive, Himalayas, We Work Remotely, Greenhouse ATS, and Rozee.pk.
+- **Autonomous Gemini Agent:** Analyzes your CV, extracts seniority/skills/location, calls portal scrapers autonomously, and scores every job **0–100%** with matched/missing skills and an AI verdict.
+- **Professional Email Auto-Apply (with CV Attachment):** Generates an experience-level-tailored application email (subject + body) for any job, attaches your original uploaded CV (`.pdf`/`.docx`), lets you review/edit, and sends it directly from your own email via SMTP (Gmail App Password / Outlook / custom SMTP).
+- **CSV Export & Application Tracking:** Track applied jobs in real time and export all matches (including extracted `contact_email`s) to CSV.
 
 ## Quick Setup
 
@@ -13,14 +14,8 @@ An autonomous **Gemini tool-calling AI Agent** with a modern **FastAPI + Tailwin
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-playwright install chromium
 copy .env.example .env
-# Edit .env and paste your GEMINI_API_KEY
-```
-
-## Run the App
-
-```powershell
+# Edit .env with your GEMINI_API_KEY and SMTP credentials
 uvicorn server:app --reload --port 8000
 ```
 

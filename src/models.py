@@ -1,4 +1,4 @@
-"""Pydantic schemas for the JobHunt AI Agent."""
+"""Pydantic schemas for the JobHunt AI Agent Pro."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 class CandidateProfile(BaseModel):
     name: str = ""
     email: str = ""
+    phone: str = ""
     location: str = ""
     years_experience: float = 0.0
     experience_level: str = "entry"  # internship | entry | associate | mid | director | executive
@@ -19,7 +20,7 @@ class CandidateProfile(BaseModel):
 
 class JobItem(BaseModel):
     job_id: str
-    portal: str  # "linkedin" | "indeed"
+    portal: str  # linkedin | indeed | remoteok | remotive | himalayas | wwr | greenhouse | rozee
     title: str
     company: str = ""
     location: str = ""
