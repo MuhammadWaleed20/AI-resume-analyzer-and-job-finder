@@ -1,4 +1,4 @@
-"""Autonomous Gemini Tool-Calling Job Hunt & Email Application Agent."""
+"""High-Precision Autonomous Gemini Job Hunt & Email Application Agent."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
 from google import genai
@@ -24,6 +25,8 @@ from src.scrapers import (
 )
 
 FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+MIN_SIMILARITY_SCORE = 70  # Strict threshold: only highly relevant jobs pass
+MAX_FINAL_JOBS = 15        # Keep the list focused, clean, and high-signal
 
 
 def _get_client() -> tuple[genai.Client, str]:
@@ -70,13 +73,42 @@ def _call_with_fallback(
     raise RuntimeError("All Gemini models failed.")
 
 
+def _pre_filter_candidates(jobs: list[JobItem], profile: CandidateProfile) -> list[tuple[int, list[str], JobItem]]:
+    """Fast local relevance filter to discard unrelated jobs before Gemini deep scoring."""
+    skill_lower = [(s, s.lower()) for s in profile.skills if len(s.strip()) > 1]
+    role_words = {
+        w.lower()
+        for r in (profile.target_roles + profile.search_queries)
+        for w in re.findall(r"[a-zA-Z0-9+#]+", r)
+        if len(w) > 2 and w.lower() not in {"and", "the", "for", "with", "engineer", "developer", "senior", "junior", "lead"}
+    }
+
+    scored: list[tuple[int, list[str], JobItem]] = []
+    for job in jobs:
+        title_low = job.title.lower()
+        blob = f"{title_low} {job.description.lower()}"
+        matched = [orig for orig, low in skill_lower if low in blob]
+        title_hits = sum(1 for w in role_words if w in title_low)
+
+        # Must have at least 1 skill match OR a direct role keyword in the title
+        if len(matched) < 1 and title_hits == 0:
+            continue
+
+        prelim_score = min(95, 35 + len(matched) * 10 + title_hits * 18)
+        scored.append((prelim_score, matched[:6], job))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return scored[:24]  # Send only the top 24 most promising jobs to Gemini for deep scoring
+
+
 def run_job_agent(
     resume_text: str,
     portals: list[str],
     location_override: str = "",
     work_type: str = "",
     date_posted: str = "week",
-    limit_per_portal: int = 15,
+    limit_per_portal: int = 10,
+    min_match: int = MIN_SIMILARITY_SCORE,
     emit: Callable[[str, dict[str, Any]], None] | None = None,
 ) -> tuple[CandidateProfile, list[RankedJob]]:
     def _send(event: str, payload: dict[str, Any]) -> None:
@@ -89,7 +121,7 @@ def run_job_agent(
     client, model = _get_client()
 
     # ── Phase 1: Deep Resume Analysis ──
-    _note("Analyzing your CV with Gemini to extract seniority, core stack, location, and search strategy...")
+    _note("Analyzing your CV to extract skills, seniority, location, and exact target roles...")
 
     profile_prompt = f"""Analyze this resume and return ONLY valid JSON:
 {{
@@ -99,9 +131,9 @@ def run_job_agent(
   "location": "city or country string",
   "years_experience": float,
   "experience_level": "one of: internship, entry, associate, mid, director, executive",
-  "target_roles": ["2-3 concise job titles"],
+  "target_roles": ["2-3 concise, exact job titles matching this CV"],
   "skills": ["list of key technical skills"],
-  "search_queries": ["2 concise job search queries tailored to their level"],
+  "search_queries": ["2 concise 2-word job search queries like 'AI Engineer' or 'Python Developer'"],
   "summary": "2-sentence professional summary of candidate strengths"
 }}
 
@@ -122,16 +154,23 @@ RESUME:
         profile.location = location_override.strip()
 
     _send("profile", profile.model_dump())
+
+    primary_query = (
+        profile.search_queries[0]
+        if profile.search_queries
+        else (profile.target_roles[0] if profile.target_roles else "Software Engineer")
+    )
     _note(
-        f"Profile ready: {profile.experience_level.title()} ({profile.years_experience} yrs) in "
-        f"{profile.location or 'Worldwide'}. Target roles: {', '.join(profile.target_roles)}."
+        f"Profile locked: {profile.experience_level.title()} ({profile.years_experience} yrs) in "
+        f"{profile.location or 'Worldwide'}. Hunting strictly for '{primary_query}'..."
     )
 
-    # ── Phase 2: Autonomous Multi-Portal Tool Calling ──
-    collected: dict[str, JobItem] = {}
-    selected = {p.lower().strip() for p in portals}
+    # ── Phase 2: Direct Parallel Portal Scraping ──
+    selected = {p.lower().strip() for p in portals if p.strip()}
     if not selected:
         raise RuntimeError("Select at least one job portal.")
+
+    collected: dict[str, JobItem] = {}
 
     def _store(jobs: list[JobItem]) -> tuple[int, int]:
         added = 0
@@ -145,116 +184,94 @@ RESUME:
                 emails += 1
         return added, emails
 
-    def search_linkedin_jobs(keywords: str, location: str = "", experience_level: str = "") -> str:
-        """Search live job postings on LinkedIn."""
-        _send("tool_call", {"tool": "search_linkedin_jobs", "args": {"keywords": keywords, "location": location, "experience_level": experience_level}})
-        jobs = scrape_linkedin(
-            keywords=keywords,
-            location=location,
+    portal_tasks: dict[str, Callable[[], tuple[list[JobItem], str]]] = {
+        "linkedin": lambda: (
+            scrape_linkedin(
+                keywords=primary_query,
+                location=profile.location,
+                limit=limit_per_portal,
+                date_posted=date_posted,
+                work_type=work_type,
+                experience=profile.experience_level,
+                include_details=True,
+            ),
+            "ok",
+        ),
+        "indeed": lambda: scrape_indeed(
+            keywords=primary_query,
+            location=profile.location,
             limit=limit_per_portal,
             date_posted=date_posted,
-            work_type=work_type,
-            experience=experience_level or profile.experience_level,
-            include_details=True,
-        )
-        added, emails = _store(jobs)
-        _send("tool_result", {"tool": "search_linkedin_jobs", "summary": f"LinkedIn: {len(jobs)} jobs ({added} new, {emails} with emails)."})
-        return json.dumps({"portal": "linkedin", "found": len(jobs), "sample": [j.title for j in jobs[:4]]})
+        ),
+        "remoteok": lambda: (scrape_remoteok(primary_query, limit=limit_per_portal), "ok"),
+        "remotive": lambda: (scrape_remotive(primary_query, limit=limit_per_portal), "ok"),
+        "himalayas": lambda: (scrape_himalayas(primary_query, limit=limit_per_portal), "ok"),
+        "wwr": lambda: (scrape_wwr(primary_query, limit=limit_per_portal), "ok"),
+        "greenhouse": lambda: (scrape_greenhouse(primary_query, limit=limit_per_portal), "ok"),
+        "rozee": lambda: (scrape_rozee(primary_query, location=profile.location, limit=limit_per_portal), "ok"),
+    }
 
-    def search_indeed_jobs(keywords: str, location: str = "") -> str:
-        """Search live job postings on Indeed."""
-        _send("tool_call", {"tool": "search_indeed_jobs", "args": {"keywords": keywords, "location": location}})
-        jobs, status = scrape_indeed(keywords=keywords, location=location, limit=limit_per_portal, date_posted=date_posted)
-        added, emails = _store(jobs)
-        msg = f"Indeed: {len(jobs)} jobs ({added} new, {emails} with emails)." if jobs else f"Indeed: 0 jobs ({status})."
-        _send("tool_result", {"tool": "search_indeed_jobs", "summary": msg})
-        return json.dumps({"portal": "indeed", "found": len(jobs), "status": status})
+    active_tasks = [(name, fn) for name, fn in portal_tasks.items() if name in selected]
+    _send("tool_call", {"tool": "parallel_portal_search", "args": {"query": primary_query, "portals": [n for n, _ in active_tasks]}})
 
-    def search_global_remote_portals(keywords: str) -> str:
-        """Search enabled global remote & direct ATS portals (RemoteOK, Remotive, Himalayas, WWR, Greenhouse, Rozee.pk)."""
-        _send("tool_call", {"tool": "search_global_remote_portals", "args": {"keywords": keywords}})
-        counts: dict[str, int] = {}
-        dispatch = [
-            ("remoteok", lambda: scrape_remoteok(keywords, limit=limit_per_portal)),
-            ("remotive", lambda: scrape_remotive(keywords, limit=limit_per_portal)),
-            ("himalayas", lambda: scrape_himalayas(keywords, limit=limit_per_portal)),
-            ("wwr", lambda: scrape_wwr(keywords, limit=limit_per_portal)),
-            ("greenhouse", lambda: scrape_greenhouse(keywords, limit=limit_per_portal)),
-            ("rozee", lambda: scrape_rozee(keywords, location=profile.location, limit=limit_per_portal)),
-        ]
-        for name, fn in dispatch:
-            if name in selected:
-                found = fn()
-                _store(found)
-                counts[name] = len(found)
-        summary = ", ".join(f"{k}: {v}" for k, v in counts.items()) or "none enabled"
-        _send("tool_result", {"tool": "search_global_remote_portals", "summary": f"Portals -> {summary}"})
-        return json.dumps(counts)
-
-    tools = []
-    if "linkedin" in selected:
-        tools.append(search_linkedin_jobs)
-    if "indeed" in selected:
-        tools.append(search_indeed_jobs)
-    if selected - {"linkedin", "indeed"}:
-        tools.append(search_global_remote_portals)
-
-    agent_prompt = f"""You are an autonomous Job Hunting AI Agent.
-Candidate:
-- Level: {profile.experience_level} ({profile.years_experience} yrs)
-- Location: {profile.location or 'Worldwide'}
-- Target Roles: {', '.join(profile.target_roles)}
-- Core Skills: {', '.join(profile.skills[:15])}
-- Suggested Queries: {', '.join(profile.search_queries)}
-
-Instructions:
-1. Call EVERY available search tool at least once with focused queries tailored to the candidate's roles and location.
-2. If a city-specific LinkedIn search returns 0 jobs, retry with a broader query.
-3. After gathering jobs, stop calling tools and give a crisp 2-sentence summary of what you found.
-"""
-    _note(f"Agent dispatching live searches across {len(selected)} selected portals...")
-
-    def _run_chat(m: str):
-        chat = client.chats.create(
-            model=m,
-            config=types.GenerateContentConfig(
-                tools=tools,
-                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=False, maximum_remote_calls=6),
-            ),
-        )
-        return chat.send_message(agent_prompt)
-
-    summary_resp = _call_with_fallback(_run_chat, primary_model=model, on_retry=_note)
-    if summary_resp.text:
-        _note(summary_resp.text.strip())
+    with ThreadPoolExecutor(max_workers=min(8, len(active_tasks))) as ex:
+        fut_map = {ex.submit(fn): name for name, fn in active_tasks}
+        try:
+            for fut in as_completed(fut_map, timeout=35):
+                name = fut_map[fut]
+                try:
+                    jobs, status = fut.result(timeout=1)
+                except Exception as exc:
+                    jobs, status = [], f"error: {exc}"
+                added, emails = _store(jobs)
+                summary = f"{name.title()}: {len(jobs)} scanned ({added} unique)" if jobs else f"{name.title()}: 0 ({status})"
+                _send("tool_result", {"tool": name, "summary": summary})
+        except Exception:
+            _note("Some slow portals timed out — filtering collected jobs.")
 
     all_jobs = list(collected.values())
     if not all_jobs:
+        _note("No jobs found. Try broadening location or enabling more portals.")
         _send("jobs", {"items": []})
         return profile, []
 
-    # ── Phase 3: AI-Powered Ranking (up to 60 jobs) ──
-    _note(f"Scoring {len(all_jobs)} unique jobs against your CV for skill alignment and seniority fit...")
+    # ── Phase 3: Strict Pre-Filter + Deep Gemini Similarity Scoring ──
+    candidates = _pre_filter_candidates(all_jobs, profile)
+    if not candidates:
+        candidates = [(50, [], j) for j in all_jobs[:12]]
 
-    compact = [
-        {
-            "job_id": j.job_id,
-            "portal": j.portal,
-            "title": j.title,
-            "company": j.company,
-            "location": j.location,
-            "seniority": j.seniority,
-            "description": j.description[:550],
-        }
-        for j in all_jobs[:60]
-    ]
+    _note(f"Scanned {len(all_jobs)} jobs. Strictly evaluating the top {len(candidates)} closest matches with Gemini...")
 
-    rank_prompt = f"""Score each job from 0 to 100 for this candidate.
+    score_map: dict[str, dict[str, Any]] = {}
+    batch_size = 12
+    cand_jobs = [j for _, _, j in candidates]
+    batches = [cand_jobs[i : i + batch_size] for i in range(0, len(cand_jobs), batch_size)]
+
+    def _score_batch(batch: list[JobItem]) -> list[dict[str, Any]]:
+        compact = [
+            {
+                "job_id": j.job_id,
+                "portal": j.portal,
+                "title": j.title,
+                "company": j.company,
+                "location": j.location,
+                "seniority": j.seniority,
+                "description": j.description[:450],
+            }
+            for j in batch
+        ]
+        rank_prompt = f"""You are an experienced technical recruiter. Score each job from 0 to 100 based on how well it matches this candidate's role, tech stack, and experience level.
+Scoring guide:
+- 80-100: Strong direct match on role and core skills.
+- 65-79: Good relevant match with transferable skills or minor gaps.
+- 50-64: Partial match (related domain, fewer overlapping tools).
+- Below 50: Unrelated role or domain.
+
 Candidate:
 - Level: {profile.experience_level} ({profile.years_experience} yrs)
 - Location: {profile.location}
-- Skills: {', '.join(profile.skills)}
 - Target Roles: {', '.join(profile.target_roles)}
+- Core Skills: {', '.join(profile.skills[:20])}
 
 Jobs:
 {json.dumps(compact, ensure_ascii=False)}
@@ -265,73 +282,112 @@ Return ONLY a valid JSON array:
     "job_id": "string",
     "match_score": integer 0-100,
     "matched_skills": ["up to 6 matched skills"],
-    "missing_skills": ["up to 5 missing skills"],
-    "ai_verdict": "1 concise sentence explaining the fit"
+    "missing_skills": ["up to 4 missing skills"],
+    "ai_verdict": "1-2 clear, specific sentences explaining why this role fits this candidate"
   }}
 ]
 """
-    rank_resp = _call_with_fallback(
-        lambda m: client.models.generate_content(
-            model=m,
-            contents=rank_prompt,
-            config=types.GenerateContentConfig(response_mime_type="application/json"),
-        ),
-        primary_model=model,
-        on_retry=_note,
-    )
-    scores = json.loads(_clean_json(rank_resp.text or "[]"))
-    score_map = {s["job_id"]: s for s in scores if isinstance(s, dict) and "job_id" in s}
+        resp = _call_with_fallback(
+            lambda m: client.models.generate_content(
+                model=m,
+                contents=rank_prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json"),
+            ),
+            primary_model=model,
+        )
+        return json.loads(_clean_json(resp.text or "[]"))
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        futs = [ex.submit(_score_batch, b) for b in batches]
+        try:
+            for fut in as_completed(futs, timeout=30):
+                try:
+                    for s in fut.result(timeout=1):
+                        if isinstance(s, dict) and "job_id" in s:
+                            score_map[s["job_id"]] = s
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     ranked: list[RankedJob] = []
-    for job in all_jobs:
-        sc = score_map.get(job.job_id, {})
-        ranked.append(
-            RankedJob(
-                match_score=int(sc.get("match_score", 50)),
-                matched_skills=sc.get("matched_skills", []),
-                missing_skills=sc.get("missing_skills", []),
-                ai_verdict=sc.get("ai_verdict", "Evaluated against candidate profile."),
-                job=job,
+    for prelim_score, prelim_skills, job in candidates:
+        sc = score_map.get(job.job_id)
+        if sc:
+            ranked.append(
+                RankedJob(
+                    match_score=int(sc.get("match_score", prelim_score)),
+                    matched_skills=sc.get("matched_skills", prelim_skills),
+                    missing_skills=sc.get("missing_skills", []),
+                    ai_verdict=sc.get("ai_verdict", "Strong alignment with candidate skills and role."),
+                    job=job,
+                )
             )
-        )
+        else:
+            ranked.append(
+                RankedJob(
+                    match_score=prelim_score,
+                    matched_skills=prelim_skills,
+                    missing_skills=[],
+                    ai_verdict="Matched based on core CV skill overlap.",
+                    job=job,
+                )
+            )
 
     ranked.sort(key=lambda r: r.match_score, reverse=True)
-    _send("jobs", {"items": [r.model_dump() for r in ranked]})
-    return profile, ranked
+
+    # BALANCED HIGH-PRECISION FILTER: keep all jobs >= min_match, and guarantee at least 8 relevant jobs (>= 50%)
+    threshold = max(50, min(90, int(min_match)))
+    strict_matches = [r for r in ranked if r.match_score >= threshold][:MAX_FINAL_JOBS]
+
+    if len(strict_matches) < 8:
+        relevant_pool = [r for r in ranked if r.match_score >= 50]
+        strict_matches = (relevant_pool[:10] if relevant_pool else ranked[:6])
+        _note(f"Selected the top {len(strict_matches)} most relevant matches from {len(all_jobs)} scanned jobs.")
+    else:
+        _note(f"Filtered {len(all_jobs)} scraped jobs down to {len(strict_matches)} high-similarity matches ({threshold}%+).")
+
+    _send("jobs", {"items": [r.model_dump() for r in strict_matches]})
+    return profile, strict_matches
 
 
 def draft_application_email(resume_text: str, profile: CandidateProfile, job: JobItem) -> dict[str, Any]:
-    """Generate a tailored, experience-level-appropriate professional application email + CV tips."""
+    """Generate a simple, human, genuinely professional job application email."""
     client, model = _get_client()
-    prompt = f"""You are an executive career strategist writing a real job application email on behalf of the candidate.
-Tailor the tone, positioning, and emphasis strictly to the candidate's experience level ({profile.experience_level}, {profile.years_experience} years):
-- For internship/entry: emphasize strong fundamentals, rapid learning, hands-on projects, and enthusiasm.
-- For associate/mid: emphasize production impact, ownership, measurable outcomes, and relevant stack depth.
-- For director/executive: emphasize architectural leadership, team/business impact, and strategic alignment.
+    prompt = f"""Write a clean, simple, human-sounding job application email for the candidate below.
+
+STRICT WRITING RULES (IMPORTANT):
+1. Sound like a real, confident professional — NOT an AI template.
+2. NEVER use cliches or robotic filler like: "I am thrilled to express my keen interest", "I am writing to express my enthusiasm", "leverage", "synergy", "dynamic", "cutting-edge", "passionate professional", "delve", or "aligns seamlessly".
+3. Keep it short and easy to read: 120-160 words max, 3 short paragraphs separated by blank lines:
+   - Paragraph 1: State the exact role you are applying for and a 1-sentence summary of your relevant background ({profile.experience_level} level, {profile.years_experience} years).
+   - Paragraph 2: Share 2 concrete skills/projects from the resume that directly match the job requirements.
+   - Paragraph 3: Mention that your CV is attached and invite a brief conversation.
+4. Sign off cleanly with "Best regards," followed by the candidate's name, email, and phone (only include phone/email if present).
+5. Subject line format: "Application for {job.title} - {profile.name or 'Candidate'}"
 
 Return ONLY valid JSON:
 {{
-  "subject": "Professional email subject line (e.g., Application for <Role> — <Candidate Name>)",
-  "body": "Polished, concise (160-220 words), natural-sounding professional application email mentioning that their CV is attached, highlighting 2-3 specific achievements from the resume that match the job, and ending with a clear sign-off using the candidate's real name and contact details.",
-  "resume_tweaks": ["3 specific, actionable edits to tailor their CV for this role"],
-  "interview_focus": ["3 likely technical interview topics for this role"]
+  "subject": "clean subject line",
+  "body": "the email body with \\n\\n between paragraphs",
+  "resume_tweaks": ["3 short, practical CV edits for this role"],
+  "interview_focus": ["3 likely interview topics"]
 }}
 
-CANDIDATE PROFILE:
+CANDIDATE:
 Name: {profile.name}
 Email: {profile.email}
 Phone: {profile.phone}
-Level: {profile.experience_level} ({profile.years_experience} yrs)
+Experience: {profile.experience_level} ({profile.years_experience} years)
 
-CANDIDATE RESUME:
-{resume_text[:5000]}
+RESUME:
+{resume_text[:4500]}
 
-TARGET JOB:
+JOB:
 Title: {job.title}
 Company: {job.company}
 Location: {job.location}
-Seniority: {job.seniority}
-Description: {job.description[:2500]}
+Description: {job.description[:2200]}
 """
     resp = _call_with_fallback(
         lambda m: client.models.generate_content(

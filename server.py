@@ -58,7 +58,8 @@ async def start_run(
     location: str = Form(""),
     work_type: str = Form(""),
     date_posted: str = Form("week"),
-    limit: int = Form(15),
+    limit: int = Form(10),
+    min_match: int = Form(70),
 ):
     cv_bytes = await resume.read()
     cv_filename = resume.filename or "resume.pdf"
@@ -94,6 +95,7 @@ async def start_run(
                 work_type=work_type,
                 date_posted=date_posted,
                 limit_per_portal=limit,
+                min_match=min_match,
                 emit=emit,
             )
             RUNS[run_id]["profile"] = profile

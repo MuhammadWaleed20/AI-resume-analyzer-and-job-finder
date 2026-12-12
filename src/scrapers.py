@@ -1,13 +1,13 @@
-"""Multi-portal scrapers: LinkedIn, Indeed, RemoteOK, Remotive, Himalayas, WWR, Greenhouse, Rozee.pk."""
+"""Fast, resilient multi-portal scrapers: LinkedIn, Indeed, RemoteOK, Remotive, Himalayas, WWR, Greenhouse, Rozee.pk."""
 
 from __future__ import annotations
 
 import json
 import os
-import random
 import re
 import time
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import quote_plus
 
 from bs4 import BeautifulSoup
@@ -28,11 +28,19 @@ LI_EXP_MAP = {"internship": "1", "entry": "2", "associate": "3", "mid": "4", "di
 INDEED_DATE_MAP = {"24h": "1", "week": "7", "month": "30"}
 
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
-GREENHOUSE_COMPANIES = ["stripe", "airbnb", "cloudflare", "gitlab", "vercel", "anthropic"]
+GREENHOUSE_COMPANIES = ["stripe", "cloudflare", "gitlab", "vercel", "anthropic"]
 WWR_FEEDS = [
     "https://weworkremotely.com/categories/remote-programming-jobs.rss",
     "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
 ]
+
+STOP_WORDS = {"senior", "sr", "jr", "junior", "lead", "principal", "staff", "mid", "level", "intern", "associate", "i", "ii", "iii"}
+
+
+def _short_query(keywords: str) -> str:
+    """Simplify a long role title like 'Senior AI Tech Lead Engineer' -> 'AI Engineer' for strict APIs."""
+    words = [w for w in re.findall(r"[a-zA-Z0-9+#.-]+", keywords) if w.lower() not in STOP_WORDS]
+    return " ".join(words[:2]) if words else keywords.strip()
 
 
 def _extract_emails(text: str) -> str:
@@ -54,7 +62,7 @@ def _session():
     try:
         from curl_cffi import requests as curl_requests
 
-        return curl_requests.Session(impersonate="chrome124")
+        return curl_requests.Session(impersonate="chrome")
     except Exception:
         import requests
 
@@ -63,43 +71,60 @@ def _session():
         return s
 
 
-def _pace(lo: float = 0.6, hi: float = 1.4) -> None:
-    time.sleep(random.uniform(lo, hi))
-
-
-def _get(session, url: str, extra_headers: dict | None = None, retries: int = 3):
+def _get(session, url: str, extra_headers: dict | None = None, retries: int = 1, timeout: int = 9):
     proxy = os.getenv("HTTP_PROXY", "").strip()
     proxies = {"http": proxy, "https": proxy} if proxy else None
     headers = {**HEADERS, **(extra_headers or {})}
     for attempt in range(1, retries + 1):
         try:
-            resp = session.get(url, headers=headers, proxies=proxies, timeout=22)
+            resp = session.get(url, headers=headers, proxies=proxies, timeout=timeout)
             if resp.status_code == 200:
                 return resp
-            if resp.status_code in {429, 503, 999}:
-                time.sleep(attempt * 2.0 + random.uniform(0.3, 0.9))
+            if resp.status_code in {429, 503, 999} and attempt < retries:
+                time.sleep(1.2 * attempt)
                 continue
             return resp
         except Exception:
-            time.sleep(attempt * 1.1)
+            if attempt < retries:
+                time.sleep(0.5)
     return None
 
 
-def scrape_linkedin(
-    keywords: str,
-    location: str = "",
-    limit: int = 15,
-    date_posted: str = "week",
-    work_type: str = "",
-    experience: str = "",
-    include_details: bool = True,
-) -> list[JobItem]:
+def _fetch_linkedin_detail(jid: str) -> tuple[str, str, str]:
     s = _session()
-    jobs: list[JobItem] = []
+    try:
+        d_resp = _get(s, f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{jid}", retries=1, timeout=7)
+        if not d_resp or d_resp.status_code != 200:
+            return jid, "", ""
+        ds = BeautifulSoup(d_resp.text, "html.parser")
+        d_el = ds.select_one("div.show-more-less-html__markup, div.description__text")
+        desc = d_el.get_text(" ", strip=True) if d_el else ""
+        seniority = ""
+        for item in ds.select("li.description__job-criteria-item"):
+            h, v = item.select_one("h3"), item.select_one("span")
+            if h and v and "seniority" in h.get_text(strip=True).lower():
+                seniority = v.get_text(strip=True)
+        return jid, desc, seniority
+    except Exception:
+        return jid, "", ""
+    finally:
+        s.close()
+
+
+def _scrape_linkedin_once(
+    keywords: str,
+    location: str,
+    limit: int,
+    date_posted: str,
+    work_type: str,
+    experience: str,
+) -> list[tuple[str, JobItem]]:
+    s = _session()
+    raw_jobs: list[tuple[str, JobItem]] = []
     seen: set[str] = set()
     try:
         start = 0
-        while len(jobs) < limit and start < 150:
+        while len(raw_jobs) < limit and start < 50:
             params = [f"keywords={quote_plus(keywords)}", f"start={start}"]
             if location:
                 params.append(f"location={quote_plus(location)}")
@@ -111,7 +136,7 @@ def scrape_linkedin(
                 params.append(f"f_E={LI_EXP_MAP[experience]}")
 
             url = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?" + "&".join(params)
-            resp = _get(s, url, extra_headers={"Referer": "https://www.linkedin.com/jobs/search"})
+            resp = _get(s, url, extra_headers={"Referer": "https://www.linkedin.com/jobs/search"}, retries=2, timeout=9)
             if not resp or resp.status_code != 200 or not resp.text.strip():
                 break
 
@@ -122,7 +147,7 @@ def scrape_linkedin(
 
             added = 0
             for card in cards:
-                if len(jobs) >= limit:
+                if len(raw_jobs) >= limit:
                     break
                 base = card.select_one("div.base-card, div.job-search-card")
                 urn = (base.get("data-entity-urn") if base else "") or ""
@@ -145,37 +170,24 @@ def scrape_linkedin(
                 t_el = card.select_one("time")
                 posted = (t_el.get("datetime") or t_el.get_text(strip=True)) if t_el else ""
 
-                desc, seniority = "", ""
-                if include_details:
-                    _pace(0.5, 1.1)
-                    d_resp = _get(s, f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{jid}")
-                    if d_resp and d_resp.status_code == 200:
-                        ds = BeautifulSoup(d_resp.text, "html.parser")
-                        d_el = ds.select_one("div.show-more-less-html__markup, div.description__text")
-                        desc = d_el.get_text(" ", strip=True) if d_el else ""
-                        for item in ds.select("li.description__job-criteria-item"):
-                            h, v = item.select_one("h3"), item.select_one("span")
-                            if h and v and "seniority" in h.get_text(strip=True).lower():
-                                seniority = v.get_text(strip=True)
-
                 wt = work_type or (
-                    "remote" if "remote" in f"{title} {loc} {desc[:250]}".lower()
+                    "remote" if "remote" in f"{title} {loc}".lower()
                     else ("hybrid" if "hybrid" in f"{title} {loc}".lower() else "")
                 )
-                jobs.append(
-                    JobItem(
-                        job_id=f"li_{jid}",
-                        portal="linkedin",
-                        title=title,
-                        company=company,
-                        location=loc,
-                        posted_date=posted,
-                        work_type=wt,
-                        seniority=seniority,
-                        contact_email=_extract_emails(desc),
-                        url=href or f"https://www.linkedin.com/jobs/view/{jid}/",
-                        description=desc,
-                        search_query=keywords,
+                raw_jobs.append(
+                    (
+                        jid,
+                        JobItem(
+                            job_id=f"li_{jid}",
+                            portal="linkedin",
+                            title=title,
+                            company=company,
+                            location=loc,
+                            posted_date=posted,
+                            work_type=wt,
+                            url=href or f"https://www.linkedin.com/jobs/view/{jid}/",
+                            search_query=keywords,
+                        ),
                     )
                 )
                 added += 1
@@ -183,10 +195,56 @@ def scrape_linkedin(
             if added == 0:
                 break
             start += 25
-            _pace(0.9, 1.8)
+            time.sleep(0.3)
     finally:
         s.close()
-    return jobs
+    return raw_jobs
+
+
+def scrape_linkedin(
+    keywords: str,
+    location: str = "",
+    limit: int = 15,
+    date_posted: str = "week",
+    work_type: str = "",
+    experience: str = "",
+    include_details: bool = True,
+) -> list[JobItem]:
+    """Scrape LinkedIn with automatic broader fallback if strict filters return 0 jobs."""
+    short_kw = _short_query(keywords)
+    raw_jobs = _scrape_linkedin_once(short_kw, location, limit, date_posted, work_type, experience)
+
+    # Fallback 1: drop experience filter and broaden location to country/worldwide
+    if not raw_jobs and (experience or "," in location):
+        broad_loc = location.split(",")[-1].strip() if "," in location else location
+        raw_jobs = _scrape_linkedin_once(short_kw, broad_loc, limit, "month", work_type, "")
+
+    # Fallback 2: global search with short keyword
+    if not raw_jobs:
+        raw_jobs = _scrape_linkedin_once(short_kw, "", limit, "month", "", "")
+
+    if include_details and raw_jobs:
+        detail_map: dict[str, tuple[str, str]] = {}
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            futs = [ex.submit(_fetch_linkedin_detail, jid) for jid, _ in raw_jobs[:15]]
+            try:
+                for fut in as_completed(futs, timeout=14):
+                    try:
+                        jid, desc, sen = fut.result(timeout=1)
+                        detail_map[jid] = (desc, sen)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        for jid, item in raw_jobs:
+            desc, sen = detail_map.get(jid, ("", ""))
+            item.description = desc
+            item.seniority = sen
+            item.contact_email = _extract_emails(desc)
+            if not item.work_type and "remote" in desc[:250].lower():
+                item.work_type = "remote"
+
+    return [item for _, item in raw_jobs]
 
 
 def _indeed_domain(location: str) -> str:
@@ -275,7 +333,8 @@ def _parse_indeed_html(html: str, base_domain: str, keywords: str, limit: int) -
 
 def scrape_indeed(keywords: str, location: str = "", limit: int = 15, date_posted: str = "week") -> tuple[list[JobItem], str]:
     base = _indeed_domain(location)
-    params = [f"q={quote_plus(keywords)}"]
+    short_kw = _short_query(keywords)
+    params = [f"q={quote_plus(short_kw)}"]
     if location:
         params.append(f"l={quote_plus(location)}")
     if date_posted in INDEED_DATE_MAP:
@@ -284,9 +343,9 @@ def scrape_indeed(keywords: str, location: str = "", limit: int = 15, date_poste
 
     s = _session()
     try:
-        resp = _get(s, url, extra_headers={"Referer": base + "/"})
+        resp = _get(s, url, extra_headers={"Referer": base + "/"}, retries=1, timeout=9)
         if resp and resp.status_code == 200 and "challenge-platform" not in resp.text:
-            parsed = _parse_indeed_html(resp.text, base, keywords, limit)
+            parsed = _parse_indeed_html(resp.text, base, short_kw, limit)
             if parsed:
                 return parsed, "ok"
     finally:
@@ -309,14 +368,14 @@ def scrape_indeed(keywords: str, location: str = "", limit: int = 15, date_poste
             except Exception:
                 browser = p.chromium.launch(headless=False)
             page = browser.new_page()
-            page.goto(url, wait_until="domcontentloaded", timeout=45000)
+            page.goto(url, wait_until="domcontentloaded", timeout=25000)
             try:
-                page.wait_for_selector("div.job_seen_beacon, td.resultContent", timeout=30000)
+                page.wait_for_selector("div.job_seen_beacon, td.resultContent", timeout=15000)
             except Exception:
                 pass
             html = page.content()
             browser.close()
-            parsed = _parse_indeed_html(html, base, keywords, limit)
+            parsed = _parse_indeed_html(html, base, short_kw, limit)
             return parsed, (f"ok_{engine}" if parsed else f"cloudflare_not_passed ({engine})")
     except Exception as exc:
         return [], f"fallback_error: {exc}"
@@ -325,10 +384,10 @@ def scrape_indeed(keywords: str, location: str = "", limit: int = 15, date_poste
 def scrape_remoteok(keywords: str, limit: int = 15) -> list[JobItem]:
     s = _session()
     try:
-        resp = _get(s, "https://remoteok.com/api")
+        resp = _get(s, "https://remoteok.com/api", retries=1, timeout=8)
         if not resp or resp.status_code != 200:
             return []
-        tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", keywords) if len(t) > 1]
+        tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", _short_query(keywords)) if len(t) > 1]
         out: list[JobItem] = []
         for item in resp.json()[1:]:
             if not isinstance(item, dict) or not item.get("position"):
@@ -364,7 +423,8 @@ def scrape_remoteok(keywords: str, limit: int = 15) -> list[JobItem]:
 def scrape_remotive(keywords: str, limit: int = 15) -> list[JobItem]:
     s = _session()
     try:
-        resp = _get(s, f"https://remotive.com/api/remote-jobs?search={quote_plus(keywords)}&limit={limit}")
+        short_kw = _short_query(keywords).split()[0] if _short_query(keywords) else keywords
+        resp = _get(s, f"https://remotive.com/api/remote-jobs?search={quote_plus(short_kw)}&limit={limit}", retries=1, timeout=8)
         if not resp or resp.status_code != 200:
             return []
         out: list[JobItem] = []
@@ -382,7 +442,7 @@ def scrape_remotive(keywords: str, limit: int = 15) -> list[JobItem]:
                     contact_email=_extract_emails(desc),
                     url=str(item.get("url", "")),
                     description=desc,
-                    search_query=keywords,
+                    search_query=short_kw,
                 )
             )
         return out
@@ -395,7 +455,8 @@ def scrape_remotive(keywords: str, limit: int = 15) -> list[JobItem]:
 def scrape_himalayas(keywords: str, limit: int = 15) -> list[JobItem]:
     s = _session()
     try:
-        resp = _get(s, f"https://himalayas.app/jobs/api/search?q={quote_plus(keywords)}&sort=recent")
+        short_kw = _short_query(keywords)
+        resp = _get(s, f"https://himalayas.app/jobs/api/search?q={quote_plus(short_kw)}&sort=recent", retries=1, timeout=8)
         if not resp or resp.status_code != 200:
             return []
         out: list[JobItem] = []
@@ -416,7 +477,7 @@ def scrape_himalayas(keywords: str, limit: int = 15) -> list[JobItem]:
                     contact_email=_extract_emails(desc),
                     url=str(item.get("applicationLink") or item.get("guid") or ""),
                     description=desc,
-                    search_query=keywords,
+                    search_query=short_kw,
                 )
             )
         return out
@@ -430,12 +491,12 @@ def scrape_wwr(keywords: str, limit: int = 15) -> list[JobItem]:
     s = _session()
     out: list[JobItem] = []
     seen: set[str] = set()
-    tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", keywords) if len(t) > 1]
+    tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", _short_query(keywords)) if len(t) > 1]
     try:
         for feed_url in WWR_FEEDS:
             if len(out) >= limit:
                 break
-            resp = _get(s, feed_url)
+            resp = _get(s, feed_url, retries=1, timeout=8)
             if not resp or resp.status_code != 200:
                 continue
             xml_root = ET.fromstring(resp.text)
@@ -476,12 +537,12 @@ def scrape_wwr(keywords: str, limit: int = 15) -> list[JobItem]:
 def scrape_greenhouse(keywords: str, limit: int = 15) -> list[JobItem]:
     s = _session()
     out: list[JobItem] = []
-    tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", keywords) if len(t) > 1]
+    tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9+#]+", _short_query(keywords)) if len(t) > 1]
     try:
         for slug in GREENHOUSE_COMPANIES:
             if len(out) >= limit:
                 break
-            resp = _get(s, f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true")
+            resp = _get(s, f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true", retries=1, timeout=6)
             if not resp or resp.status_code != 200:
                 continue
             for item in resp.json().get("jobs", []):
@@ -518,7 +579,8 @@ def scrape_rozee(keywords: str, location: str = "", limit: int = 15) -> list[Job
     s = _session()
     out: list[JobItem] = []
     try:
-        resp = _get(s, f"https://www.rozee.pk/job/jsearch/q/{quote_plus(keywords)}")
+        short_kw = _short_query(keywords)
+        resp = _get(s, f"https://www.rozee.pk/job/jsearch/q/{quote_plus(short_kw)}", retries=1, timeout=8)
         if not resp or resp.status_code != 200:
             return []
         soup = BeautifulSoup(resp.text, "html.parser")
@@ -547,7 +609,7 @@ def scrape_rozee(keywords: str, location: str = "", limit: int = 15) -> list[Job
                     contact_email=_extract_emails(card_text),
                     url=full_url,
                     description=card_text[:500],
-                    search_query=keywords,
+                    search_query=short_kw,
                 )
             )
             if len(out) >= limit:
