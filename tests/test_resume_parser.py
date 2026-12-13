@@ -1,6 +1,7 @@
+import io
+
 import pytest
 from pypdf import PdfWriter
-import io
 
 from src.resume_parser import ResumeValidationError, extract_resume_text
 

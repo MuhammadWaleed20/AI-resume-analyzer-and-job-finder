@@ -1,14 +1,12 @@
 fastapi==0.115.6
 uvicorn[standard]==0.32.1
 python-multipart==0.0.19
-google-genai>=1.0.0
+google-genai>=1.0.0,<2.0.0
 pydantic==2.10.3
 python-dotenv==1.0.1
 pypdf==5.1.0
 python-docx==1.1.2
 beautifulsoup4==4.12.3
 requests==2.32.3
-pytest==8.3.4
+curl_cffi>=0.7.0
 httpx==0.28.1
-ruff==0.8.4
-mypy==1.13.0

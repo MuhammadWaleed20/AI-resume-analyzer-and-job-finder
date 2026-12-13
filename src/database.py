@@ -80,6 +80,10 @@ MIGRATIONS: list[tuple[int, str]] = [
             payload_json TEXT NOT NULL,
             expires_at REAL NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS idx_runs_expires ON runs (expires_at);
+        CREATE INDEX IF NOT EXISTS idx_runs_user ON runs (user_id);
+        CREATE INDEX IF NOT EXISTS idx_apps_user ON applications (user_id);
+        CREATE INDEX IF NOT EXISTS idx_llm_cache_created ON llm_cache (created_at);
         """,
     )
 ]
@@ -142,6 +146,10 @@ class Database:
         with self._conn() as conn:
             row = conn.execute("SELECT id, email, display_name, created_at FROM users WHERE id = ?", (user_id,)).fetchone()
             return dict(row) if row else None
+
+    def update_user_password(self, user_id: str, password_hash: str) -> None:
+        with self._conn() as conn:
+            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
 
     # ── Runs & CV Retention ──
     def purge_expired(self) -> int:
@@ -302,7 +310,8 @@ class Database:
         with self._conn() as conn:
             r1 = conn.execute("DELETE FROM runs WHERE user_id = ?", (user_id,)).rowcount
             r2 = conn.execute("DELETE FROM applications WHERE user_id = ?", (user_id,)).rowcount
-            return {"runs_deleted": r1, "applications_deleted": r2}
+            r3 = conn.execute("DELETE FROM users WHERE id = ?", (user_id,)).rowcount
+            return {"runs_deleted": r1, "applications_deleted": r2, "users_deleted": r3}
 
     # ── Caches (LLM & Jobs) ──
     def get_llm_cache(self, cache_key: str) -> str | None:
