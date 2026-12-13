@@ -223,20 +223,53 @@ Target Role: {job.title} at {job.company}
 
 
 def build_cv_from_form(form: CVBuilderInput) -> str:
-    """Create a clean, ATS-friendly plain-text CV for users who do not have a CV yet (Phase 4.7)."""
+    """Create a clean, ATS-friendly plain-text CV from a user's skills, frameworks, and experience."""
+    has_content = any(
+        (v or "").strip()
+        for v in (form.skills, form.frameworks, form.experience, form.projects, form.headline, form.education)
+    )
+    if not has_content:
+        raise ValueError("Please describe at least your skills, frameworks, or experience.")
+
+    name = form.full_name.strip() or "Candidate"
     contact = " | ".join(p.strip() for p in [form.location, form.email, form.phone] if p and p.strip())
-    sections = [form.full_name.strip().upper()]
+    sections = [name.upper()]
     if contact:
         sections.append(contact)
+
+    meta_parts = []
+    if form.field.strip():
+        meta_parts.append(f"Field: {form.field.strip()}")
+    if form.experience_level.strip():
+        meta_parts.append(f"Level: {form.experience_level.strip()}")
+    if form.years_experience and form.years_experience > 0:
+        meta_parts.append(f"Years of Experience: {form.years_experience:g}")
+    if form.target_roles.strip():
+        meta_parts.append(f"Target Roles: {form.target_roles.strip()}")
+
+    summary_lines = []
     if form.headline.strip():
-        sections.append(f"\nSUMMARY\n{form.headline.strip()}")
-    if form.education.strip():
-        sections.append(f"\nEDUCATION\n{form.education.strip()}")
+        summary_lines.append(form.headline.strip())
+    if meta_parts:
+        summary_lines.append(" | ".join(meta_parts))
+    if summary_lines:
+        sections.append("\nSUMMARY\n" + "\n".join(summary_lines))
+
+    raw_skills = [s.strip() for s in form.skills.split(",") if s.strip()]
+    raw_frameworks = [f.strip() for f in form.frameworks.split(",") if f.strip()]
+    if raw_skills or raw_frameworks:
+        skill_block = []
+        if raw_skills:
+            skill_block.append("Core Skills: " + ", ".join(normalize_skill_list(raw_skills)))
+        if raw_frameworks:
+            skill_block.append("Frameworks & Tools: " + ", ".join(normalize_skill_list(raw_frameworks)))
+        sections.append("\nSKILLS & FRAMEWORKS\n" + "\n".join(skill_block))
+
     if form.experience.strip():
         sections.append(f"\nEXPERIENCE\n{form.experience.strip()}")
     if form.projects.strip():
         sections.append(f"\nPROJECTS\n{form.projects.strip()}")
-    if form.skills.strip():
-        norm = normalize_skill_list([s.strip() for s in form.skills.split(",") if s.strip()])
-        sections.append(f"\nSKILLS\n{', '.join(norm)}")
+    if form.education.strip():
+        sections.append(f"\nEDUCATION\n{form.education.strip()}")
+
     return "\n".join(sections).strip() + "\n"

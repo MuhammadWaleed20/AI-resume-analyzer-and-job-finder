@@ -74,3 +74,33 @@ def test_end_to_end_flow_and_public_mode_smtp_block(tmp_path, monkeypatch):
     assert del_resp.status_code == 200
     assert del_resp.json()["runs_deleted"] >= 1
     assert len(client.get("/api/tracker").json()["items"]) == 0
+
+
+def test_build_cv_from_skills_and_frameworks(tmp_path, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "mock")
+    app = create_app(db_path=str(tmp_path / "builder.db"))
+    client = TestClient(app)
+
+    res = client.post(
+        "/api/build-cv",
+        json={
+            "full_name": "Ali Raza",
+            "field": "Artificial Intelligence",
+            "experience_level": "entry",
+            "years_experience": 1.0,
+            "location": "Islamabad, Pakistan",
+            "skills": "Python, C++, NLP",
+            "frameworks": "PyTorch, FastAPI, Docker",
+            "experience": "Built an NLP document search project and interned for 3 months.",
+            "target_roles": "AI Engineer, Python Developer",
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "PyTorch" in data["resume_text"]
+    assert "FastAPI" in data["resume_text"]
+    assert data["profile"]["skills"]
+
+    dl = client.get(f"/api/runs/{data['run_id']}/download-cv")
+    assert dl.status_code == 200
+    assert "SKILLS & FRAMEWORKS" in dl.text
