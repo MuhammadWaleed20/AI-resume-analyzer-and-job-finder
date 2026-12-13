@@ -1,9 +1,10 @@
-"""Validated resume extraction for PDF, DOCX, and TXT files with scanned-PDF detection."""
+"""Validated resume extraction for PDF, DOCX, and TXT files with scanned-PDF and zip-bomb guards."""
 
 from __future__ import annotations
 
 import io
 import re
+import zipfile
 from pathlib import Path
 
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
@@ -20,23 +21,39 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
+def _check_docx_bomb(data: bytes, max_unzipped_mb: int) -> None:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            total = sum(info.file_size for info in zf.infolist())
+    except zipfile.BadZipFile as exc:
+        raise ResumeValidationError("Could not read this DOCX file. Please ensure it is a valid Word document.") from exc
+    limit = max_unzipped_mb * 1024 * 1024
+    if total > limit:
+        raise ResumeValidationError(
+            f"DOCX expands to {total / (1024 * 1024):.1f} MB. Maximum allowed is {max_unzipped_mb} MB."
+        )
+
+
 def extract_resume_text(
     data: bytes,
     filename: str,
     max_mb: int = 5,
     max_pdf_pages: int = 15,
+    max_docx_unzipped_mb: int = 40,
 ) -> str:
-    """Validate upload constraints and extract clean text from PDF, DOCX, or TXT."""
     if not data:
         raise ResumeValidationError("The uploaded file is empty.")
 
-    max_bytes = max_mb * 1024 * 1024
-    if len(data) > max_bytes:
-        raise ResumeValidationError(f"File is too large ({len(data) / (1024 * 1024):.1f} MB). Maximum allowed size is {max_mb} MB.")
+    if len(data) > max_mb * 1024 * 1024:
+        raise ResumeValidationError(
+            f"File is too large ({len(data) / (1024 * 1024):.1f} MB). Maximum allowed size is {max_mb} MB."
+        )
 
     ext = Path(filename or "").suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
-        raise ResumeValidationError(f"Unsupported file type '{ext or 'unknown'}'. Please upload a PDF, DOCX, or TXT file.")
+        raise ResumeValidationError(
+            f"Unsupported file type '{ext or 'unknown'}'. Please upload a PDF, DOCX, or TXT file."
+        )
 
     if ext == ".pdf":
         from pypdf import PdfReader
@@ -44,10 +61,14 @@ def extract_resume_text(
         try:
             reader = PdfReader(io.BytesIO(data))
         except Exception as exc:
-            raise ResumeValidationError("Could not open this PDF file. Please check that it is not corrupted or password-protected.") from exc
+            raise ResumeValidationError(
+                "Could not open this PDF file. Please check that it is not corrupted or password-protected."
+            ) from exc
 
         if len(reader.pages) > max_pdf_pages:
-            raise ResumeValidationError(f"PDF has {len(reader.pages)} pages. Maximum allowed is {max_pdf_pages} pages.")
+            raise ResumeValidationError(
+                f"PDF has {len(reader.pages)} pages. Maximum allowed is {max_pdf_pages} pages."
+            )
 
         text = _clean("\n".join((p.extract_text() or "") for p in reader.pages))
         if len(text) < 40:
@@ -58,6 +79,7 @@ def extract_resume_text(
         return text
 
     if ext == ".docx":
+        _check_docx_bomb(data, max_docx_unzipped_mb)
         from docx import Document
 
         try:

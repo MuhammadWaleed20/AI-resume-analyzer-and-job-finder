@@ -441,10 +441,10 @@
         </div>
 
         <!-- Source Status Transparency Strip -->
-        <div x-show="sourceStatuses.filter(s => s.status !== 'blocked').length > 0" class="surface rounded-2xl p-4 space-y-2">
+        <div x-show="sourceStatuses.length > 0" class="surface rounded-2xl p-4 space-y-2">
           <div class="text-[11px] font-bold uppercase tracking-wider text-[#616758]">Live Source Status</div>
           <div class="flex flex-wrap gap-2">
-            <template x-for="s in sourceStatuses.filter(s => s.status !== 'blocked')" :key="s.source">
+            <template x-for="s in sourceStatuses" :key="s.source">
               <div class="px-2.5 py-1 rounded-lg text-xs border font-medium flex items-center gap-1.5"
                    :class="{
                      'bg-[#EBF0E1] border-[#C8D4B2] text-[#3B4A1E]': s.status === 'success',
@@ -453,7 +453,7 @@
                      'bg-[#FDF2F0] border-[#E5B4AA] text-[#8C2D19]': s.status === 'error'
                    }" :title="s.detail">
                 <span class="capitalize font-semibold" x-text="s.source"></span>
-                <span x-text="s.status === 'success' ? '(' + s.jobs_found + ')' : '[' + s.status + ']'"></span>
+                <span x-text="s.status === 'success' ? '(' + s.jobs_found + ')' : (s.status === 'blocked' ? '[challenged]' : '[' + s.status + ']')"></span>
               </div>
             </template>
           </div>
@@ -526,7 +526,7 @@
 
                     <div class="shrink-0 px-2.5 py-1.5 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-center">
                       <div class="text-lg font-extrabold text-[#3B4A1E] leading-none" x-text="item.match_score + '%'"></div>
-                      <div class="text-[9px] uppercase font-bold text-[#556B2F] mt-0.5" x-text="item.is_ai_verdict ? 'AI Match' : 'Estimate'"></div>
+                      <div class="text-[9px] uppercase font-bold text-[#556B2F] mt-0.5" x-text="item.bucket === 'similarity_only' ? 'Estimate' : (item.is_ai_verdict ? 'AI Match' : 'Estimate')"></div>
                     </div>
                   </div>
 
@@ -614,7 +614,7 @@
               <div class="space-y-2.5">
                 <template x-for="app in trackerItems.filter(a => a.status === col.id)" :key="app.id">
                   <div class="surface rounded-xl p-3 space-y-2 text-xs">
-                    <a :href="app.url || '#'" target="_blank" class="block font-bold text-[#23281D] hover:text-[#556B2F] leading-snug" x-text="app.title"></a>
+                    <a :href="app.url || '#'" target="_blank" rel="noopener noreferrer" class="block font-bold text-[#23281D] hover:text-[#556B2F] leading-snug" x-text="app.title"></a>
                     <div class="text-[11px] text-[#616758]" x-text="(app.company || 'Company') + ' · ' + app.portal"></div>
 
                     <select x-model="app.status" @change="updateTracker(app)" class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]">

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 
 from pydantic import BaseModel, Field
@@ -60,7 +59,7 @@ Return ONLY valid JSON:
     profile = provider.generate_structured(prompt, CandidateProfile, system_instruction=UNTRUSTED_SYSTEM)
     profile.skills = normalize_skill_list(profile.skills)
     if not profile.target_locations:
-        profile.target_locations = [l for l in [profile.location, "Remote"] if l]
+        profile.target_locations = [loc for loc in [profile.location, "Remote"] if loc]
     return profile
 
 

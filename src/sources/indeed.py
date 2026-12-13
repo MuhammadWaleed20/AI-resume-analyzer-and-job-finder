@@ -1,163 +1,312 @@
-"""Indeed job search adapter with regional domain routing, TLS impersonation, and optional local headed browser fallback."""
+"""Indeed adapter — uses python-jobspy (Indeed mobile/GraphQL API, no CAPTCHA) with curl_cffi/RSS fallback."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-import os
 import re
-import sys
+import threading
 import time
+from typing import Any
 from urllib.parse import quote_plus
 
 from bs4 import BeautifulSoup
 
+from src.config import get_settings
 from src.models import JobItem, SourceStatus
-from src.sources.base import JobSourceAdapter, SearchRequest, SourceResult, finalize_job, strip_html
-from src.sources.http_client import DEFAULT_HEADERS, http_get
+from src.sources.base import JobSourceAdapter, SearchRequest, SourceResult, finalize_job
 
 logger = logging.getLogger(__name__)
 
-INDEED_DATE_MAP = {"24h": "1", "week": "7", "month": "30"}
+try:
+    from curl_cffi import requests as cffi_requests
+
+    _IMPERSONATE = True
+except ImportError:
+    import requests as cffi_requests
+
+    _IMPERSONATE = False
+
+COUNTRY_KEYWORDS: list[tuple[tuple[str, ...], str, str]] = [
+    (("pakistan", "islamabad", "lahore", "karachi", "rawalpindi", "peshawar", "faisalabad", "multan", "pk"), "Pakistan", "pk.indeed.com"),
+    (("uk", "united kingdom", "london", "manchester", "birmingham", "england"), "UK", "uk.indeed.com"),
+    (("canada", "toronto", "vancouver", "montreal", "ottawa", "ca"), "Canada", "ca.indeed.com"),
+    (("uae", "united arab emirates", "dubai", "abu dhabi", "sharjah", "ae"), "United Arab Emirates", "ae.indeed.com"),
+    (("india", "bangalore", "bengaluru", "mumbai", "delhi", "hyderabad", "pune", "in"), "India", "in.indeed.com"),
+    (("germany", "berlin", "munich", "hamburg", "de"), "Germany", "de.indeed.com"),
+    (("australia", "sydney", "melbourne", "au"), "Australia", "au.indeed.com"),
+    (("saudi", "riyadh", "jeddah", "sa"), "Saudi Arabia", "sa.indeed.com"),
+    (("singapore", "sg"), "Singapore", "sg.indeed.com"),
+    (("netherlands", "amsterdam", "nl"), "Netherlands", "nl.indeed.com"),
+    (("ireland", "dublin", "ie"), "Ireland", "ie.indeed.com"),
+    (("france", "paris", "fr"), "France", "fr.indeed.com"),
+]
+
+HOURS_MAP = {"24h": 24, "week": 168, "month": 720}
+FROMAGE = {"24h": "1", "week": "7", "month": "30"}
+BLOCK_MARKERS = ("are you a robot", "hcaptcha", "cf-challenge", "challenge-platform", "verify you are human")
+
+HEADERS = {
+    "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "accept-language": "en-US,en;q=0.9",
+    "cache-control": "no-cache",
+    "pragma": "no-cache",
+}
+
+_tls = threading.local()
 
 
-def _indeed_domain(location: str) -> str:
-    low = (location or "").lower()
-    if any(k in low for k in ("pakistan", "islamabad", "lahore", "karachi", "rawalpindi", "peshawar")):
-        return "https://pk.indeed.com"
-    if any(k in low for k in ("uk", "united kingdom", "london", "manchester")):
-        return "https://uk.indeed.com"
-    if any(k in low for k in ("canada", "toronto", "vancouver")):
-        return "https://ca.indeed.com"
-    if any(k in low for k in ("uae", "dubai", "abu dhabi")):
-        return "https://ae.indeed.com"
-    return "https://www.indeed.com"
+def _clean_str(val: Any) -> str:
+    if val is None:
+        return ""
+    s = str(val).strip()
+    return "" if s.lower() in {"nan", "none", "nat"} else s
 
 
-def _parse_indeed_html(html: str, base_domain: str, query: str, limit: int) -> list[JobItem]:
+def _detect_country(locations: list[str]) -> tuple[str, str, str]:
+    """Return (location_query, country_indeed, domain)."""
+    for loc in locations:
+        low = (loc or "").strip().lower()
+        if not low or low == "remote":
+            continue
+        for keys, country_name, domain in COUNTRY_KEYWORDS:
+            if any(re.search(rf"\b{re.escape(k)}\b", low) for k in keys):
+                return loc.strip(), country_name, domain
+        return loc.strip(), "USA", "www.indeed.com"
+    return "", "USA", "www.indeed.com"
+
+
+def _format_salary(row: dict[str, Any]) -> str:
+    lo = _clean_str(row.get("min_amount"))
+    hi = _clean_str(row.get("max_amount"))
+    cur = _clean_str(row.get("currency")) or "$"
+    interval = _clean_str(row.get("interval"))
+    if lo and hi:
+        return f"{cur} {lo}-{hi} {interval}".strip()
+    if lo:
+        return f"{cur} {lo} {interval}".strip()
+    return ""
+
+
+def _fetch_via_jobspy(req: SearchRequest, loc: str, country: str) -> tuple[list[JobItem], str]:
+    """Fetch Indeed jobs via python-jobspy (uses Indeed's GraphQL API — no CAPTCHA)."""
+    try:
+        from jobspy import scrape_jobs
+    except ImportError:
+        return [], "jobspy_not_installed"
+
+    cfg = get_settings()
+    proxies = [cfg.indeed_proxy] if cfg.indeed_proxy else None
+    hours_old = HOURS_MAP.get(req.date_posted)
+    is_remote = req.work_type == "remote" or any(x.lower() == "remote" for x in req.locations)
+
     jobs: list[JobItem] = []
     seen: set[str] = set()
 
-    m = re.search(r'window\.mosaic\.providerData\["mosaic-provider-jobcards"\]\s*=\s*(\{.*?\});', html, re.S)
-    if m:
+    for query in req.queries[:2]:
+        if len(jobs) >= req.limit:
+            break
         try:
-            payload = json.loads(m.group(1))
-            results = payload.get("metaData", {}).get("mosaicProviderJobCardsModel", {}).get("results", [])
-            for r in results:
-                jk = str(r.get("jobkey") or "")
-                if not jk or jk in seen:
+            kwargs: dict[str, Any] = {
+                "site_name": ["indeed"],
+                "search_term": query,
+                "results_wanted": max(1, req.limit - len(jobs)),
+                "country_indeed": country,
+                "verbose": 0,
+            }
+            if loc:
+                kwargs["location"] = loc
+            if hours_old:
+                kwargs["hours_old"] = hours_old
+            if is_remote and not loc:
+                kwargs["is_remote"] = True
+            if proxies:
+                kwargs["proxies"] = proxies
+
+            df = scrape_jobs(**kwargs)
+            if df is None or df.empty:
+                continue
+
+            for row in df.to_dict(orient="records"):
+                url = _clean_str(row.get("job_url")) or _clean_str(row.get("job_url_direct"))
+                title = _clean_str(row.get("title"))
+                if not title:
                     continue
-                seen.add(jk)
-                snippet = strip_html(str(r.get("snippet", "")))
-                loc = str(r.get("formattedLocation") or "").strip()
+                m = re.search(r"jk=([0-9a-zA-Z]+)", url)
+                raw_id = _clean_str(row.get("id")) or (m.group(1) if m else str(len(jobs)))
+                jid = f"in_{raw_id}"
+                if jid in seen:
+                    continue
+                seen.add(jid)
+
+                job_loc = _clean_str(row.get("location")) or loc
+                remote_flag = row.get("is_remote") is True or "remote" in job_loc.lower()
                 jobs.append(
                     finalize_job(
                         JobItem(
-                            job_id=f"ind_{jk}",
+                            job_id=jid,
                             portal="indeed",
-                            title=str(r.get("title") or r.get("displayTitle") or "").strip(),
-                            company=str(r.get("company") or "").strip(),
-                            location=loc,
-                            posted_date=str(r.get("formattedRelativeTime") or "").strip(),
-                            work_type="remote" if "remote" in loc.lower() else "",
-                            url=f"{base_domain}/viewjob?jk={jk}",
-                            description=snippet,
+                            title=title,
+                            company=_clean_str(row.get("company")),
+                            location=job_loc,
+                            posted_date=_clean_str(row.get("date_posted")),
+                            work_type="remote" if remote_flag else "",
+                            salary=_format_salary(row),
+                            url=url,
+                            description=_clean_str(row.get("description")),
                             search_query=query,
                         )
                     )
                 )
-                if len(jobs) >= limit:
-                    return jobs
+                if len(jobs) >= req.limit:
+                    break
         except Exception as exc:
-            logger.debug("Indeed mosaic JSON parse skipped: %s", exc)
+            logger.warning("Indeed jobspy fetch failed for '%s': %s", query, exc)
 
-    soup = BeautifulSoup(html, "html.parser")
-    for card in soup.select("div.job_seen_beacon, td.resultContent"):
-        if len(jobs) >= limit:
-            break
-        a = card.select_one("a[data-jk], h2.jobTitle a")
-        if not a:
+    return jobs, f"via jobspy ({country})" if jobs else "jobspy_empty"
+
+
+def _session():
+    s = getattr(_tls, "session", None)
+    if s is None:
+        if _IMPERSONATE:
+            s = cffi_requests.Session(impersonate="chrome")
+        else:
+            s = cffi_requests.Session()
+            s.headers.update(
+                {
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                    )
+                }
+            )
+        s.headers.update(HEADERS)
+        _tls.session = s
+    return s
+
+
+def _get(url: str, timeout: int = 12) -> tuple[int, str]:
+    p = get_settings().indeed_proxy
+    proxies = {"http": p, "https": p} if p else None
+    try:
+        r = _session().get(url, timeout=timeout, proxies=proxies, allow_redirects=True)
+        return r.status_code, (r.text or "")
+    except Exception as exc:
+        logger.warning("Indeed request failed %s: %s", url, exc)
+        return 0, ""
+
+
+def _is_blocked(status: int, body: str) -> bool:
+    if status in (403, 429, 999):
+        return True
+    if status == 200:
+        head = body[:4000].lower()
+        return any(m in head for m in BLOCK_MARKERS) and "jobKey" not in body
+    return False
+
+
+def _extract_json_after(text: str, marker: str) -> dict | None:
+    i = text.find(marker)
+    if i < 0:
+        return None
+    j = text.find("{", i)
+    if j < 0:
+        return None
+    depth, in_str, esc = 0, False, False
+    for k in range(j, min(len(text), j + 4_000_000)):
+        ch = text[k]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
             continue
-        jk = a.get("data-jk") or ""
-        href = a.get("href") or ""
-        if not jk:
-            km = re.search(r"jk=([a-zA-Z0-9]+)", href)
-            jk = km.group(1) if km else str(len(jobs))
-        if jk in seen:
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    return json.loads(text[j : k + 1])
+                except ValueError:
+                    return None
+    return None
+
+
+def _parse_cards(body: str, domain: str, query: str, limit: int) -> list[JobItem]:
+    blob = (
+        _extract_json_after(body, "mosaic-provider-jobcards")
+        or _extract_json_after(body, "window._initialData")
+        or {}
+    )
+    cards = (
+        (blob.get("metaData") or {}).get("mosaicProviderJobCardsModel", {}).get("results")
+        or blob.get("results")
+        or []
+    )
+    jobs: list[JobItem] = []
+    for c in cards:
+        jk = str(c.get("jobKey") or "").strip()
+        title = str(c.get("title") or "").strip()
+        if not jk or not title:
             continue
-        seen.add(jk)
-        comp = card.select_one("span[data-testid='company-name'], span.companyName")
-        loc_el = card.select_one("div[data-testid='text-location'], div.companyLocation")
-        snip = card.select_one("div.job-snippet, ul")
-        loc_text = loc_el.get_text(strip=True) if loc_el else ""
-        snip_text = snip.get_text(" ", strip=True) if snip else ""
+        loc = str(c.get("formattedLocation") or c.get("remoteLocation") or "").strip()
         jobs.append(
             finalize_job(
                 JobItem(
-                    job_id=f"ind_{jk}",
+                    job_id=f"in_{jk}",
                     portal="indeed",
-                    title=a.get_text(" ", strip=True),
-                    company=comp.get_text(strip=True) if comp else "",
-                    location=loc_text,
-                    work_type="remote" if "remote" in loc_text.lower() else "",
-                    url=f"{base_domain}/viewjob?jk={jk}",
-                    description=snip_text,
+                    title=title,
+                    company=str(c.get("company") or "").strip(),
+                    location=loc,
+                    posted_date=str(c.get("formattedRelativeTime") or ""),
+                    work_type="remote" if "remote" in loc.lower() else "",
+                    url=f"https://{domain}/viewjob?jk={jk}",
+                    description=str(c.get("jobDescription") or "").strip(),
                     search_query=query,
                 )
             )
         )
+        if len(jobs) >= limit:
+            break
     return jobs
 
 
-def _fetch_with_curl_cffi(url: str, base_domain: str) -> tuple[bool, str, bool]:
-    """Attempt Chrome TLS impersonation via curl_cffi if installed. Returns (ok, html, is_challenge)."""
-    try:
-        from curl_cffi import requests as curl_requests
-
-        with curl_requests.Session(impersonate="chrome") as s:
-            resp = s.get(url, headers={**DEFAULT_HEADERS, "Referer": base_domain + "/"}, timeout=10)
-            body = resp.text or ""
-            is_challenge = (
-                resp.status_code in {403, 429}
-                or "challenge-platform" in body
-                or "cf-turnstile" in body
-                or "verify you are human" in body.lower()
+def _parse_rss(body: str, query: str, limit: int) -> list[JobItem]:
+    soup = BeautifulSoup(body, "xml")
+    jobs: list[JobItem] = []
+    for item in soup.find_all("item"):
+        link_el = item.find("link")
+        link = link_el.get_text(strip=True) if link_el else ""
+        m = re.search(r"[?&]jk=([0-9a-f]+)", link)
+        title_el = item.find("title")
+        title = title_el.get_text(strip=True) if title_el else ""
+        if not m or not title:
+            continue
+        src_el, date_el, desc_el = item.find("source"), item.find("pubDate"), item.find("description")
+        jobs.append(
+            finalize_job(
+                JobItem(
+                    job_id=f"in_{m.group(1)}",
+                    portal="indeed",
+                    title=title,
+                    company=src_el.get_text(strip=True) if src_el else "",
+                    location="",
+                    posted_date=date_el.get_text(strip=True) if date_el else "",
+                    url=link,
+                    description=BeautifulSoup(desc_el.get_text(), "html.parser").get_text(" ", strip=True) if desc_el else "",
+                    search_query=query,
+                )
             )
-            return (resp.status_code == 200 and not is_challenge), body, is_challenge
-    except Exception:
-        return False, "", False
-
-
-def _fetch_with_headed_browser(url: str) -> str:
-    """Optional local headed Chrome window so the user can complete human verification once."""
-    try:
-        # Windows fix: uvicorn --reload uses SelectorEventLoop, which breaks Playwright subprocesses
-        if sys.platform == "win32":
-            asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-
-        try:
-            from patchright.sync_api import sync_playwright
-        except ImportError:
-            from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as p:
-            try:
-                browser = p.chromium.launch(headless=False, channel="chrome")
-            except Exception:
-                browser = p.chromium.launch(headless=False)
-            page = browser.new_page()
-            page.goto(url, wait_until="domcontentloaded", timeout=25000)
-            try:
-                page.wait_for_selector("div.job_seen_beacon, td.resultContent", timeout=25000)
-            except Exception:
-                pass
-            html = page.content()
-            browser.close()
-            return html
-    except Exception as exc:
-        logger.warning("Indeed headed browser fallback failed: %s", exc)
-        return ""
+        )
+        if len(jobs) >= limit:
+            break
+    return jobs
 
 
 class IndeedAdapter(JobSourceAdapter):
@@ -167,53 +316,75 @@ class IndeedAdapter(JobSourceAdapter):
 
     def search(self, req: SearchRequest) -> SourceResult:
         t0 = time.perf_counter()
-        loc = next((l for l in req.locations if l and l.lower() != "remote"), "")
-        base = _indeed_domain(loc)
+        loc, country, domain = _detect_country(req.locations)
+        cfg = get_settings()
+        if cfg.indeed_domain:
+            domain = cfg.indeed_domain
+
+        # 1. Primary path: python-jobspy (uses Indeed's mobile GraphQL API — no CAPTCHA)
+        js_jobs, js_note = _fetch_via_jobspy(req, loc, country)
+        if js_jobs:
+            ms = int((time.perf_counter() - t0) * 1000)
+            return SourceResult(
+                js_jobs,
+                SourceStatus(source=self.name, status="success", jobs_found=len(js_jobs), duration_ms=ms, detail=js_note),
+            )
+
+        # 2. Fallback: direct curl_cffi HTML + RSS
+        jobs: list[JobItem] = []
+        seen: set[str] = set()
+        state, detail = "empty", ""
         query = req.queries[0] if req.queries else "Software Engineer"
 
-        params = [f"q={quote_plus(query)}"]
+        qs = [f"q={quote_plus(query)}", "start=0"]
         if loc:
-            params.append(f"l={quote_plus(loc)}")
-        if req.date_posted in INDEED_DATE_MAP:
-            params.append(f"fromage={INDEED_DATE_MAP[req.date_posted]}")
-        url = f"{base}/jobs?" + "&".join(params)
+            qs.append(f"l={quote_plus(loc)}")
+        if req.date_posted in FROMAGE:
+            qs.append(f"fromage={FROMAGE[req.date_posted]}")
+        if req.work_type == "remote":
+            qs.append("sc=0kf%3Aattr(DSQF7)%3B")
 
-        # 1. Try curl_cffi Chrome TLS impersonation first
-        ok, html, is_challenge = _fetch_with_curl_cffi(url, base)
-        if ok:
-            jobs = _parse_indeed_html(html, base, query, req.limit)
+        status, body = _get(f"https://{domain}/jobs?{'&'.join(qs)}")
+        if _is_blocked(status, body):
+            state, detail = "blocked", f"{domain} served a challenge page"
+        elif status == 200:
+            for j in _parse_cards(body, domain, query, req.limit):
+                if j.job_id not in seen:
+                    seen.add(j.job_id)
+                    jobs.append(j)
             if jobs:
-                ms = int((time.perf_counter() - t0) * 1000)
-                return SourceResult(jobs, SourceStatus(source=self.name, status="success", jobs_found=len(jobs), duration_ms=ms))
+                state, detail = "success", f"via {domain}"
 
-        # 2. Fallback to standard shared HTTP client
-        if not is_challenge:
-            resp = http_get(url, headers={"Referer": base + "/"}, retries=1, timeout=9)
-            if resp.ok:
-                jobs = _parse_indeed_html(resp.text, base, query, req.limit)
+        if not jobs:
+            status, body = _get(f"https://{domain}/rss?{'&'.join(qs)}")
+            if status == 200 and "<item>" in body:
+                for j in _parse_rss(body, query, req.limit):
+                    if j.job_id not in seen:
+                        seen.add(j.job_id)
+                        jobs.append(j)
                 if jobs:
-                    ms = int((time.perf_counter() - t0) * 1000)
-                    return SourceResult(jobs, SourceStatus(source=self.name, status="success", jobs_found=len(jobs), duration_ms=ms))
-            elif resp.state == "blocked":
-                is_challenge = True
-
-        # 3. Optional local headed browser fallback (set INDEED_HEADED_FALLBACK=1 in .env for local use)
-        if is_challenge and os.getenv("INDEED_HEADED_FALLBACK", "0").strip() == "1" and os.getenv("PUBLIC_MODE", "false").lower() != "true":
-            headed_html = _fetch_with_headed_browser(url)
-            if headed_html:
-                jobs = _parse_indeed_html(headed_html, base, query, req.limit)
-                if jobs:
-                    ms = int((time.perf_counter() - t0) * 1000)
-                    return SourceResult(jobs, SourceStatus(source=self.name, status="success", jobs_found=len(jobs), duration_ms=ms))
+                    state, detail = "success", "via RSS fallback"
 
         ms = int((time.perf_counter() - t0) * 1000)
+        if jobs:
+            return SourceResult(
+                jobs,
+                SourceStatus(source=self.name, status="success", jobs_found=len(jobs), duration_ms=ms, detail=detail),
+            )
+
+        suggestion = (
+            "Run 'pip install -U python-jobspy' to fetch Indeed jobs without CAPTCHA."
+            if js_note == "jobspy_not_installed"
+            else ("Set INDEED_PROXY to a residential proxy if this persists." if state == "blocked" else "")
+        )
         return SourceResult(
             [],
             SourceStatus(
                 source=self.name,
-                status="blocked" if is_challenge else "empty",
+                status=state,
                 jobs_found=0,
                 duration_ms=ms,
-                detail="Blocked by human verification challenge." if is_challenge else "No jobs returned.",
+                detail=detail or "0 postings matched exact filters.",
+                widened_suggestion=suggestion,
             ),
         )

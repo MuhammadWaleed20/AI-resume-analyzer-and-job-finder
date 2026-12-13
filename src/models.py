@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -94,6 +95,7 @@ class RankedJob(BaseModel):
     match_score: int
     scoring_method: ScoringMethod = "llm"
     is_ai_verdict: bool = True
+    bucket: str = "other"  # ai_verified | similarity_only | other
     breakdown: ScoreBreakdown = Field(default_factory=ScoreBreakdown)
     matched_skills: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)

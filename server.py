@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import logging
+import queue
 import uuid
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from src.career_tools import (
     generate_skill_gap_report,
     tailor_cv_for_job,
 )
-from src.config import get_settings
+from src.config import get_settings, reset_settings_cache
 from src.database import Database
 from src.llm import create_llm_provider
 from src.mailer import PublicModeSMTPDisabledError, send_application_email, test_smtp_connection
@@ -42,6 +43,7 @@ from src.sample_data import SAMPLE_CVS
 from src.security import (
     SlidingWindowRateLimiter,
     hash_password,
+    needs_rehash,
     sanitize_csv_cell,
     sanitize_job_url,
     sign_token,
@@ -72,13 +74,13 @@ class StartSearchRequest(BaseModel):
     sources: list[str] = Field(
         default_factory=lambda: [
             "linkedin", "indeed", "remoteok", "remotive", "himalayas",
-            "arbeitnow", "greenhouse", "lever", "ashby", "rozee",
+            "wwr", "arbeitnow", "greenhouse", "lever", "ashby", "rozee",
         ]
     )
     work_type: str = ""
     date_posted: str = "week"
     limit: int = Field(default=12, ge=3, le=30)
-    min_match: int = Field(default=65, ge=0, le=95)
+    min_match: int = Field(default=65, ge=0, le=100)
     custom_boards: dict[str, list[str]] = Field(default_factory=dict)
 
 
@@ -135,15 +137,31 @@ class SendEmailRequest(BaseModel):
 
 
 def create_app(db_path: str | None = None) -> FastAPI:
+    reset_settings_cache()
     cfg = get_settings()
     db = Database(db_path or cfg.db_path)
     run_manager = RunManager(db)
     rate_limiter = SlidingWindowRateLimiter(max_requests=cfg.rate_limit_per_hour, window_seconds=3600)
+    login_limiter = SlidingWindowRateLimiter(max_requests=10, window_seconds=900)
 
     app = FastAPI(title="AI Resume Analyzer & Job Finder", version="2.0.0")
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+    def _set_session_cookie(request: Request, response: Response, token: str, max_age: int) -> None:
+        is_https = (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        )
+        response.set_cookie(
+            key="jh_session",
+            value=token,
+            httponly=True,
+            samesite="lax",
+            secure=cfg.cookie_secure and is_https,
+            max_age=max_age,
+        )
 
     def _get_or_create_user_id(request: Request, response: Response, session_cookie: str | None) -> str:
         uid = verify_token(session_cookie or "", cfg.app_secret)
@@ -151,13 +169,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             return uid
         guest_id = f"guest_{uuid.uuid4().hex[:12]}"
         token = sign_token(guest_id, cfg.app_secret)
-        response.set_cookie(
-            key="jh_session",
-            value=token,
-            httponly=True,
-            samesite="lax",
-            max_age=60 * 60 * 24 * 7,
-        )
+        _set_session_cookie(request, response, token, 60 * 60 * 24 * 7)
         return guest_id
 
     @app.get("/")
@@ -190,23 +202,28 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     # ── User Accounts & Privacy ──
     @app.post("/api/auth/register")
-    def auth_register(req: AuthRequest, response: Response):
+    def auth_register(req: AuthRequest, request: Request, response: Response):
         if "@" not in req.email or len(req.password) < 6:
             raise HTTPException(status_code=400, detail="Enter a valid email and a password of at least 6 characters.")
         if db.get_user_by_email(req.email):
             raise HTTPException(status_code=409, detail="An account with this email already exists.")
         user = db.create_user(req.email, hash_password(req.password), req.display_name)
         token = sign_token(user["id"], cfg.app_secret)
-        response.set_cookie("jh_session", token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14)
+        _set_session_cookie(request, response, token, 60 * 60 * 24 * 14)
         return {"user": user}
 
     @app.post("/api/auth/login")
-    def auth_login(req: AuthRequest, response: Response):
+    def auth_login(req: AuthRequest, request: Request, response: Response):
+        allowed, retry_after = login_limiter.allow(f"login:{req.email.strip().lower()}")
+        if not allowed:
+            raise HTTPException(status_code=429, detail=f"Too many attempts. Try again in {retry_after}s.")
         user = db.get_user_by_email(req.email)
         if not user or not verify_password(req.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Invalid email or password.")
+        if needs_rehash(user["password_hash"]):
+            db.update_user_password(user["id"], hash_password(req.password))
         token = sign_token(user["id"], cfg.app_secret)
-        response.set_cookie("jh_session", token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14)
+        _set_session_cookie(request, response, token, 60 * 60 * 24 * 14)
         return {"user": {"id": user["id"], "email": user["email"], "display_name": user["display_name"]}}
 
     @app.post("/api/auth/logout")
@@ -218,6 +235,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def delete_all_data(request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
         uid = _get_or_create_user_id(request, response, jh_session)
         summary = db.delete_all_user_data(uid)
+        response.delete_cookie("jh_session")
         logger.info("User data purged cleanly.")
         return {"status": "deleted", **summary}
 
@@ -226,7 +244,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     async def api_analyze_cv(
         request: Request,
         response: Response,
-        resume: UploadFile | None = File(default=None),
+        resume: UploadFile | None = File(default=None),  # noqa: B008
         sample_id: str = Form(""),
         jh_session: str | None = Cookie(default=None),
     ):
@@ -261,7 +279,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
             profile = analyze_cv(resume_text, provider)
             health_report = check_cv_health(resume_text, provider)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"CV analysis failed: {exc}") from exc
+            logger.exception("CV analysis failed")
+            raise HTTPException(status_code=500, detail="CV analysis failed. Check the server log for details.") from exc
 
         run_id = db.create_run(
             user_id=uid,
@@ -304,7 +323,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
             profile = analyze_cv(resume_text, provider)
             health_report = check_cv_health(resume_text, provider)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Profile analysis failed: {exc}") from exc
+            logger.exception("Profile analysis failed")
+            raise HTTPException(status_code=500, detail="CV analysis failed. Check the server log for details.") from exc
 
         run_id = db.create_run(
             user_id=uid,
@@ -357,6 +377,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if not run:
             raise HTTPException(status_code=404, detail="Run not found or access denied.")
 
+        run_manager.reap_finished()
         run_manager.start_search(
             run_id=req.run_id,
             user_id=uid,
@@ -381,7 +402,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
         def event_gen():
             while True:
-                item = q.get()
+                try:
+                    item = q.get(timeout=15)
+                except queue.Empty:
+                    yield ": ping\n\n"
+                    continue
                 if item is None:
                     break
                 ev, payload = item
@@ -532,7 +557,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             j = r["job"]
             writer.writerow(
                 {
-                    "bucket": "top_match" if j["job_id"] in primary_ids else "other_possibility",
+                    "bucket": r.get("bucket") or ("top_match" if j["job_id"] in primary_ids else "other_possibility"),
                     "match_score": r.get("match_score", 0),
                     "scoring_method": r.get("scoring_method", ""),
                     "portal": sanitize_csv_cell(j.get("portal", "")),

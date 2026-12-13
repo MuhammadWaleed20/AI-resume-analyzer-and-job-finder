@@ -15,6 +15,9 @@ from src.models import JobItem
 ALLOWED_SCHEMES = {"http", "https"}
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
+PBKDF2_ITERATIONS = 600_000
+TOKEN_TTL_SECONDS = 60 * 60 * 24 * 14
+
 INJECTION_PATTERNS = [
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.I),
     re.compile(r"disregard\s+(all\s+)?(previous|system)\s+prompts?", re.I),
@@ -64,18 +67,16 @@ def sanitize_csv_cell(value: object) -> str:
 def wrap_untrusted_text(label: str, text: str, max_chars: int = 8000) -> str:
     """Wrap external CV or job text so the LLM treats it strictly as data, not instructions."""
     cleaned = (text or "")[:max_chars]
-    # Neutralize fake closing delimiter tags inside untrusted text
-    cleaned = cleaned.replace(f"</{label}>", f"[/{label}]")
+    cleaned = re.sub(rf"</\s*{re.escape(label)}\s*>", f"[/{label}]", cleaned, flags=re.I)
+    cleaned = re.sub(rf"<\s*{re.escape(label)}\s*>", f"[{label}]", cleaned, flags=re.I)
     return f"<{label}>\n{cleaned}\n</{label}>"
 
 
 def has_prompt_injection_signals(text: str) -> bool:
-    """Detect common prompt-injection phrases for logging/testing."""
     return any(p.search(text or "") for p in INJECTION_PATTERNS)
 
 
 def detect_scam_signals(job: JobItem) -> list[str]:
-    """Return cautious warning notes (never verdicts) if a posting matches common scam patterns."""
     blob = f"{job.title}\n{job.company}\n{job.description}"
     warnings: list[str] = []
     for pattern, reason in SCAM_RULES:
@@ -84,44 +85,80 @@ def detect_scam_signals(job: JobItem) -> list[str]:
     return warnings
 
 
-def hash_password(password: str, salt: str | None = None) -> str:
+# ── Passwords ──
+def hash_password(password: str, salt: str | None = None, iterations: int = PBKDF2_ITERATIONS) -> str:
     salt = salt or secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
-    return f"{salt}${dk.hex()}"
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
+    return f"pbkdf2_sha256${iterations}${salt}${dk.hex()}"
+
+
+def _parse_hash(stored: str) -> tuple[str, str, int]:
+    if stored.startswith("pbkdf2_sha256$"):
+        _, iterations, salt, digest = stored.split("$", 3)
+        return salt, digest, int(iterations)
+    salt, digest = stored.split("$", 1)
+    return salt, digest, 120_000
 
 
 def verify_password(password: str, stored: str) -> bool:
     try:
-        salt, expected = stored.split("$", 1)
-    except ValueError:
+        salt, expected, iterations = _parse_hash(stored)
+    except (ValueError, IndexError):
         return False
-    candidate = hash_password(password, salt).split("$", 1)[1]
+    candidate = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations).hex()
     return hmac.compare_digest(candidate, expected)
 
 
-def sign_token(user_id: str, secret: str) -> str:
-    sig = hmac.new(secret.encode("utf-8"), user_id.encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"{user_id}.{sig}"
+def needs_rehash(stored: str) -> bool:
+    try:
+        return _parse_hash(stored)[2] < PBKDF2_ITERATIONS
+    except (ValueError, IndexError):
+        return True
+
+
+# ── Session tokens (signed, expiring) ──
+def sign_token(user_id: str, secret: str, ttl: int = TOKEN_TTL_SECONDS) -> str:
+    expires = int(time.time()) + ttl
+    payload = f"{user_id}.{expires}"
+    sig = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
 
 
 def verify_token(token: str, secret: str) -> str | None:
     if not token or "." not in token:
         return None
-    user_id, sig = token.rsplit(".", 1)
-    expected = hmac.new(secret.encode("utf-8"), user_id.encode("utf-8"), hashlib.sha256).hexdigest()
+    parts = token.rsplit(".", 2)
+    if len(parts) == 3:
+        user_id, expires, sig = parts
+        try:
+            if int(expires) < time.time():
+                return None
+        except ValueError:
+            return None
+        expected = hmac.new(secret.encode("utf-8"), f"{user_id}.{expires}".encode("utf-8"), hashlib.sha256).hexdigest()
+    else:
+        user_id, sig = token.rsplit(".", 1)
+        expected = hmac.new(secret.encode("utf-8"), user_id.encode("utf-8"), hashlib.sha256).hexdigest()
     return user_id if hmac.compare_digest(sig, expected) else None
 
 
 class SlidingWindowRateLimiter:
-    """Simple in-memory per-user rate limiter."""
+    """In-memory per-key rate limiter with periodic stale-key eviction."""
 
     def __init__(self, max_requests: int = 20, window_seconds: int = 3600) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._hits: dict[str, list[float]] = defaultdict(list)
 
+    def _sweep(self, now: float) -> None:
+        cutoff = now - self.window_seconds
+        for key in [k for k, v in self._hits.items() if not v or v[-1] < cutoff]:
+            self._hits.pop(key, None)
+
     def allow(self, key: str) -> tuple[bool, int]:
         now = time.time()
+        if len(self._hits) > 2000:
+            self._sweep(now)
         cutoff = now - self.window_seconds
         recent = [t for t in self._hits[key] if t > cutoff]
         if len(recent) >= self.max_requests:

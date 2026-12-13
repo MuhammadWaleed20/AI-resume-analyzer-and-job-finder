@@ -13,7 +13,6 @@ import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -90,7 +89,7 @@ def keyword_fallback_rank(job: JobItem, profile: CandidateProfile, embed_sim: fl
     matched = [s for s in norm_skills if s.lower() in job_blob]
 
     skills_score = min(100, int(round((len(matched) / max(1, min(6, len(norm_skills)))) * 85 + embed_sim * 25)))
-    loc_targets = [l.lower() for l in ([profile.location] + profile.target_locations) if l]
+    loc_targets = [loc.lower() for loc in ([profile.location] + profile.target_locations) if loc]
     job_loc = f"{job.location} {job.work_type}".lower()
     location_score = 90 if ("remote" in job_loc or any(t.split(",")[0] in job_loc for t in loc_targets)) else 55
     experience_score = min(90, int(round(50 + embed_sim * 40)))
@@ -105,6 +104,7 @@ def keyword_fallback_rank(job: JobItem, profile: CandidateProfile, embed_sim: fl
         match_score=total,
         scoring_method="keyword_fallback",
         is_ai_verdict=False,
+        bucket="similarity_only",
         breakdown=ScoreBreakdown(
             skills_score=skills_score,
             experience_score=experience_score,
@@ -143,7 +143,7 @@ def score_and_split_jobs(
     job_blobs = [f"{j.title} {j.company} {j.location} {j.key_sections or j.description[:1500]}" for j in jobs]
 
     sims, shortlist_method = rank_by_embedding_similarity(query_blob, job_blobs, provider=provider)
-    indexed = sorted(zip(sims, jobs), key=lambda pair: pair[0], reverse=True)
+    indexed = sorted(zip(sims, jobs, strict=False), key=lambda pair: pair[0], reverse=True)
     top_pairs = indexed[:shortlist_size]
     overflow_pairs = indexed[shortlist_size:]
 
@@ -230,6 +230,7 @@ Return ONLY valid JSON:
                     match_score=total,
                     scoring_method="llm",
                     is_ai_verdict=True,
+                    bucket="ai_verified",
                     breakdown=ScoreBreakdown(
                         skills_score=sc.skills_score,
                         experience_score=sc.experience_score,
@@ -251,7 +252,7 @@ Return ONLY valid JSON:
     for sim, job in overflow_pairs:
         all_ranked.append(keyword_fallback_rank(job, profile, embed_sim=sim))
 
-    all_ranked.sort(key=lambda r: r.match_score, reverse=True)
+    all_ranked.sort(key=lambda r: (r.match_score, r.is_ai_verdict), reverse=True)
 
     # STRICT minimum score split (Task 1.5)
     primary = [r for r in all_ranked if r.match_score >= min_match]
