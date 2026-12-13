@@ -441,10 +441,10 @@
         </div>
 
         <!-- Source Status Transparency Strip -->
-        <div x-show="sourceStatuses.length > 0" class="surface rounded-2xl p-4 space-y-2">
+        <div x-show="sourceStatuses.filter(s => s.status !== 'blocked').length > 0" class="surface rounded-2xl p-4 space-y-2">
           <div class="text-[11px] font-bold uppercase tracking-wider text-[#616758]">Live Source Status</div>
           <div class="flex flex-wrap gap-2">
-            <template x-for="s in sourceStatuses" :key="s.source">
+            <template x-for="s in sourceStatuses.filter(s => s.status !== 'blocked')" :key="s.source">
               <div class="px-2.5 py-1 rounded-lg text-xs border font-medium flex items-center gap-1.5"
                    :class="{
                      'bg-[#EBF0E1] border-[#C8D4B2] text-[#3B4A1E]': s.status === 'success',
@@ -921,7 +921,7 @@
         user: null, authModal: false, authForm: { email: '', password: '' },
         file: null, analyzing: false, searching: false, runId: null, statusText: '',
         profile: null, health: null, queriesInput: '', locationsInput: '', skillsInput: '',
-        selectedSources: ['linkedin', 'remoteok', 'remotive', 'himalayas', 'arbeitnow', 'greenhouse', 'lever', 'ashby', 'rozee'],
+        selectedSources: ['linkedin', 'indeed', 'remoteok', 'remotive', 'himalayas', 'arbeitnow', 'greenhouse', 'lever', 'ashby', 'rozee'],
         customBoards: { greenhouse: '', lever: '', ashby: '' },
         workType: '', datePosted: 'week', minMatch: 65,
         sourceStatuses: [], primaryJobs: [], otherJobs: [], tokenUsage: {},

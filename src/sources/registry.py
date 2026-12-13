@@ -14,6 +14,7 @@ from src.sources.ashby import AshbyAdapter
 from src.sources.base import JobSourceAdapter, SearchRequest, SourceResult
 from src.sources.greenhouse import GreenhouseAdapter
 from src.sources.himalayas import HimalayasAdapter
+from src.sources.indeed import IndeedAdapter
 from src.sources.lever import LeverAdapter
 from src.sources.linkedin import LinkedInAdapter
 from src.sources.remoteok import RemoteOKAdapter
@@ -27,6 +28,7 @@ ALL_ADAPTERS: dict[str, JobSourceAdapter] = {
     a.name: a
     for a in [
         LinkedInAdapter(),
+        IndeedAdapter(),
         RemoteOKAdapter(),
         RemotiveAdapter(),
         HimalayasAdapter(),
