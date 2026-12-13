@@ -1,1 +1,1 @@
-"""JobHunt AI Agent Pro core package."""
+"""AI Resume Analyzer & Job Finder v2.0."""
