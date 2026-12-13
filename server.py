@@ -52,7 +52,6 @@ from src.sources.registry import list_sources
 
 load_dotenv()
 
-# Structured JSON logging without personal data
 logging.basicConfig(
     level=logging.INFO,
     format='{"time":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","message":"%(message)s"}',
@@ -60,7 +59,7 @@ logging.basicConfig(
 logger = logging.getLogger("jobhunt.server")
 
 
-# ── Module-Level Request Schemas (required for FastAPI with postponed annotations) ──
+# ── Module-Level Request Schemas ──
 class AuthRequest(BaseModel):
     email: str
     password: str
@@ -72,15 +71,8 @@ class StartSearchRequest(BaseModel):
     profile: CandidateProfile
     sources: list[str] = Field(
         default_factory=lambda: [
-            "linkedin",
-            "remoteok",
-            "remotive",
-            "himalayas",
-            "arbeitnow",
-            "greenhouse",
-            "lever",
-            "ashby",
-            "rozee",
+            "linkedin", "remoteok", "remotive", "himalayas",
+            "arbeitnow", "greenhouse", "lever", "ashby", "rozee",
         ]
     )
     work_type: str = ""
@@ -196,7 +188,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "user": user,
         }
 
-    # ── User Accounts & Privacy (Phase 5.2, 5.4) ──
+    # ── User Accounts & Privacy ──
     @app.post("/api/auth/register")
     def auth_register(req: AuthRequest, response: Response):
         if "@" not in req.email or len(req.password) < 6:
@@ -229,7 +221,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         logger.info("User data purged cleanly.")
         return {"status": "deleted", **summary}
 
-    # ── Step 1: Analyze CV (Upload, Sample CV, or CV Builder) ──
+    # ── Step 1: Analyze CV (Upload, Sample CV, or Skills/Experience Profile-as-CV) ──
     @app.post("/api/analyze-cv")
     async def api_analyze_cv(
         request: Request,
@@ -296,11 +288,24 @@ def create_app(db_path: str | None = None) -> FastAPI:
         jh_session: str | None = Cookie(default=None),
     ):
         uid = _get_or_create_user_id(request, response, jh_session)
-        resume_text = build_cv_from_form(req)
-        cv_filename = f"{req.full_name.strip().replace(' ', '_') or 'generated'}_CV.txt"
+        allowed, retry_after = rate_limiter.allow(f"analyze:{uid}")
+        if not allowed:
+            raise HTTPException(status_code=429, detail=f"Rate limit reached. Try again in {retry_after}s.")
+
+        try:
+            resume_text = build_cv_from_form(req)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        safe_name = (req.full_name.strip().replace(" ", "_") or "my_profile")
+        cv_filename = f"{safe_name}_CV.txt"
         provider = create_llm_provider(cfg, db=db)
-        profile = analyze_cv(resume_text, provider)
-        health_report = check_cv_health(resume_text, provider)
+        try:
+            profile = analyze_cv(resume_text, provider)
+            health_report = check_cv_health(resume_text, provider)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Profile analysis failed: {exc}") from exc
+
         run_id = db.create_run(
             user_id=uid,
             cv_filename=cv_filename,
@@ -316,7 +321,24 @@ def create_app(db_path: str | None = None) -> FastAPI:
             "resume_text": resume_text,
             "profile": profile.model_dump(),
             "health": health_report.model_dump(),
+            "token_usage": provider.usage.to_dict(),
         }
+
+    @app.get("/api/runs/{run_id}/download-cv")
+    def api_download_cv(run_id: str, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+        text = run.get("resume_text") or ""
+        fname = (run.get("cv_filename") or "generated_CV.txt").replace('"', "")
+        if not fname.lower().endswith(".txt"):
+            fname = f"{Path(fname).stem}.txt"
+        return StreamingResponse(
+            iter([text.encode("utf-8")]),
+            media_type="text/plain; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+        )
 
     # ── Step 2: Launch Search with User-Edited Profile ──
     @app.post("/api/search")
@@ -384,7 +406,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         run.pop("cv_bytes", None)
         return run
 
-    # ── Per-Job Career Tools (Drafts, Tailored CV, Skill Gaps, Interview Practice) ──
+    # ── Per-Job Career Tools ──
     @app.post("/api/jobs/draft-email")
     def api_draft_email(req: DraftRequest, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
         uid = _get_or_create_user_id(request, response, jh_session)
@@ -433,7 +455,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         provider = create_llm_provider(cfg, db=db)
         return evaluate_interview_answer(req.question, req.answer, req.job, provider).model_dump()
 
-    # ── Application Tracker CRUD (Phase 2.10) ──
+    # ── Application Tracker CRUD ──
     @app.get("/api/tracker")
     def api_list_tracker(request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
         uid = _get_or_create_user_id(request, response, jh_session)
@@ -453,7 +475,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Tracked application not found.")
         return {"status": "deleted"}
 
-    # ── Local-Only SMTP (Disabled when PUBLIC_MODE=true) ──
+    # ── Local-Only SMTP ──
     @app.post("/api/test-smtp")
     def api_test_smtp(req: TestSmtpRequest):
         try:
@@ -488,7 +510,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # ── Safe CSV Export (Formula Injection Protected — Phase 5.6) ──
+    # ── Safe CSV Export ──
     @app.get("/api/export/{run_id}")
     def export_csv(run_id: str, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
         uid = _get_or_create_user_id(request, response, jh_session)

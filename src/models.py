@@ -183,13 +183,17 @@ class TrackedApplication(BaseModel):
 
 
 class CVBuilderInput(BaseModel):
-    full_name: str
+    full_name: str = ""
     email: str = ""
     phone: str = ""
     location: str = ""
     field: str = ""
+    experience_level: str = "entry"
+    years_experience: float = 0.0
+    target_roles: str = ""
     headline: str = ""
     education: str = ""
     experience: str = ""
     projects: str = ""
     skills: str = ""
+    frameworks: str = ""

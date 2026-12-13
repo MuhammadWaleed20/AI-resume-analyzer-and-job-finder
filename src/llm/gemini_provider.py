@@ -9,7 +9,7 @@ from typing import Any
 from src.llm.base import LLMProvider
 
 logger = logging.getLogger(__name__)
-FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-3.6-flash-lite"]
+FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
 
 
 def _is_retryable(exc: Exception) -> bool:
@@ -23,7 +23,7 @@ class GeminiProvider(LLMProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash-lite",
         embed_model: str = "text-embedding-004",
         db: Any | None = None,
     ) -> None:

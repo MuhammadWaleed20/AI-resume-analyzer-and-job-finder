@@ -1,6 +1,5 @@
 <!DOCTYPE html>
 <html lang="en" x-data="jobApp()" x-init="init()" :dir="lang === 'ur' ? 'rtl' : 'ltr'" :lang="lang">
-
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -23,96 +22,63 @@
       --ink-main: #23281D;
       --ink-muted: #616758;
     }
-
     body {
       background: var(--bg-beige);
       color: var(--ink-main);
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-
     .surface {
       background: var(--bg-card);
       border: 1px solid var(--border-warm);
       box-shadow: 0 1px 3px rgba(59, 74, 30, 0.04);
     }
-
     .job-card {
       background: var(--bg-card);
       border: 1px solid var(--border-warm);
       transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
     }
-
     .job-card:hover {
       border-color: var(--olive-main);
       box-shadow: 0 6px 18px rgba(85, 107, 47, 0.08);
     }
-
     .btn-olive {
       background: var(--olive-main);
       color: #FFFDF9;
     }
-
-    .btn-olive:hover {
-      background: var(--olive-hover);
-    }
-
-    .btn-olive:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
+    .btn-olive:hover { background: var(--olive-hover); }
+    .btn-olive:disabled { opacity: 0.45; cursor: not-allowed; }
     .pill-olive {
       background: var(--olive-soft);
       color: var(--olive-dark);
       border: 1px solid var(--olive-border);
     }
-
     .kanban-col {
       background: #EFECE3;
       border: 1px solid var(--border-warm);
     }
-
-    :focus-visible {
-      outline: 2px solid var(--olive-main);
-      outline-offset: 2px;
-    }
-
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-
-    ::-webkit-scrollbar-thumb {
-      background: #CFC7B4;
-      border-radius: 999px;
-    }
+    :focus-visible { outline: 2px solid var(--olive-main); outline-offset: 2px; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #CFC7B4; border-radius: 999px; }
   </style>
 </head>
-
 <body class="min-h-screen flex flex-col lg:flex-row">
 
-  <a href="#main-content"
-    class="sr-only focus:not-sr-only focus:p-3 focus:bg-[#556B2F] focus:text-white font-semibold">Skip to main
-    content</a>
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:p-3 focus:bg-[#556B2F] focus:text-white font-semibold">Skip to main content</a>
 
   <!-- Huntr-Inspired Left Navigation Rail -->
-  <aside
-    class="lg:w-64 lg:min-h-screen bg-[#EFECE3] border-b lg:border-b-0 lg:border-e border-[#E2DAC8] flex flex-col justify-between shrink-0">
+  <aside class="lg:w-64 lg:min-h-screen bg-[#EFECE3] border-b lg:border-b-0 lg:border-e border-[#E2DAC8] flex flex-col justify-between shrink-0">
     <div class="p-4 space-y-6">
       <!-- Brand -->
       <div class="flex items-center justify-between lg:justify-start gap-3">
         <div class="flex items-center gap-2.5">
-          <div
-            class="w-9 h-9 rounded-xl bg-[#556B2F] text-[#FFFDF9] flex items-center justify-center font-extrabold text-sm shadow-sm"
-            aria-hidden="true">JH</div>
+          <div class="w-9 h-9 rounded-xl bg-[#556B2F] text-[#FFFDF9] flex items-center justify-center font-extrabold text-sm shadow-sm" aria-hidden="true">JH</div>
           <div>
             <h1 class="text-base font-extrabold text-[#23281D] leading-tight" x-text="t('appTitle')"></h1>
             <p class="text-[11px] text-[#616758]" x-text="t('appSubtitle')"></p>
           </div>
         </div>
-        <button @click="toggleLang()"
-          class="lg:hidden px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8] text-xs font-semibold text-[#3B4A1E]">
+        <button @click="toggleLang()" class="lg:hidden px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8] text-xs font-semibold text-[#3B4A1E]">
           <span x-text="lang === 'en' ? 'اردو' : 'EN'"></span>
         </button>
       </div>
@@ -120,31 +86,31 @@
       <!-- Workspace Navigation -->
       <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0" aria-label="Workspace navigation">
         <button @click="activeTab = 'search'"
-          :class="activeTab === 'search' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
-          class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
+                :class="activeTab === 'search' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
+                class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
           <span class="flex items-center gap-2"><span>🔍</span><span x-text="t('tabSearch')"></span></span>
           <span x-show="primaryJobs.length > 0" class="px-1.5 py-0.5 rounded-md text-[10px] font-bold"
-            :class="activeTab === 'search' ? 'bg-white/20 text-white' : 'bg-[#E2DAC8] text-[#3B4A1E]'"
-            x-text="primaryJobs.length"></span>
+                :class="activeTab === 'search' ? 'bg-white/20 text-white' : 'bg-[#E2DAC8] text-[#3B4A1E]'"
+                x-text="primaryJobs.length"></span>
         </button>
 
         <button @click="activeTab = 'tracker'; loadTracker()"
-          :class="activeTab === 'tracker' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
-          class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
+                :class="activeTab === 'tracker' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
+                class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
           <span class="flex items-center gap-2"><span>📋</span><span x-text="t('tabTracker')"></span></span>
           <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold"
-            :class="activeTab === 'tracker' ? 'bg-white/20 text-white' : 'bg-[#E2DAC8] text-[#3B4A1E]'"
-            x-text="trackerItems.length"></span>
+                :class="activeTab === 'tracker' ? 'bg-white/20 text-white' : 'bg-[#E2DAC8] text-[#3B4A1E]'"
+                x-text="trackerItems.length"></span>
         </button>
 
         <button @click="activeTab = 'skills'; loadSkillGap()"
-          :class="activeTab === 'skills' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
-          class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
+                :class="activeTab === 'skills' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
+                class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
           <span class="flex items-center gap-2"><span>🌱</span><span x-text="t('tabSkills')"></span></span>
         </button>
 
-        <button @click="builderModal = true"
-          class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs text-[#3B4A1E] hover:bg-[#E6E1D3] transition shrink-0">
+        <button @click="activeTab = 'search'; inputMode = 'describe'"
+                class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs text-[#3B4A1E] hover:bg-[#E6E1D3] transition shrink-0">
           <span>📝</span><span x-text="t('cvBuilderNav')"></span>
         </button>
       </nav>
@@ -158,13 +124,12 @@
             <div class="text-[10px] text-[#616758]">Top Matches</div>
           </div>
           <div class="p-2 rounded-lg bg-[#EBF0E1]">
-            <div class="text-lg font-extrabold text-[#3B4A1E]"
-              x-text="trackerItems.filter(x => x.status === 'applied' || x.status === 'interview').length"></div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]" x-text="trackerItems.filter(x => x.status === 'applied' || x.status === 'interview').length"></div>
             <div class="text-[10px] text-[#556B2F]">Active Apps</div>
           </div>
         </div>
         <a x-show="runId && (primaryJobs.length + otherJobs.length) > 0" :href="'/api/export/' + runId"
-          class="block text-center w-full py-2 rounded-lg border border-[#C8D4B2] bg-[#EBF0E1] hover:bg-[#DFE8CE] text-[#3B4A1E] font-semibold transition">
+           class="block text-center w-full py-2 rounded-lg border border-[#C8D4B2] bg-[#EBF0E1] hover:bg-[#DFE8CE] text-[#3B4A1E] font-semibold transition">
           ⬇ Export Results CSV
         </a>
       </div>
@@ -173,17 +138,14 @@
     <!-- Bottom Account & Language Bar -->
     <div class="p-4 border-t border-[#E2DAC8] space-y-2 text-xs">
       <div class="flex items-center gap-2">
-        <button @click="authModal = true"
-          class="flex-1 px-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#E2DAC8] hover:border-[#556B2F] text-[#23281D] font-medium truncate text-start">
+        <button @click="authModal = true" class="flex-1 px-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#E2DAC8] hover:border-[#556B2F] text-[#23281D] font-medium truncate text-start">
           👤 <span x-text="user ? user.email : t('signIn')"></span>
         </button>
-        <button @click="toggleLang()"
-          class="hidden lg:inline-flex px-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#E2DAC8] hover:border-[#556B2F] font-semibold text-[#3B4A1E]">
+        <button @click="toggleLang()" class="hidden lg:inline-flex px-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#E2DAC8] hover:border-[#556B2F] font-semibold text-[#3B4A1E]">
           <span x-text="lang === 'en' ? 'اردو' : 'EN'"></span>
         </button>
       </div>
-      <button @click="deleteAllData()" class="w-full text-start px-2 py-1 text-[11px] text-[#8C3B2B] hover:underline"
-        x-text="t('deleteAllData')"></button>
+      <button @click="deleteAllData()" class="w-full text-start px-2 py-1 text-[11px] text-[#8C3B2B] hover:underline" x-text="t('deleteAllData')"></button>
     </div>
   </aside>
 
@@ -191,24 +153,20 @@
   <div class="flex-1 flex flex-col min-w-0">
 
     <!-- Subtle Top Privacy & Context Strip -->
-    <div
-      class="bg-[#FFFDF9] border-b border-[#E2DAC8] px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#616758]">
+    <div class="bg-[#FFFDF9] border-b border-[#E2DAC8] px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#616758]">
       <span x-text="t('privacyNotice')"></span>
-      <span x-show="tokenUsage?.total_tokens"
-        class="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F5F2EB] border border-[#E2DAC8] text-[#3B4A1E]"
-        x-text="'Tokens: ' + tokenUsage.total_tokens + ' (~$' + (tokenUsage.estimated_cost_usd || 0) + ')'"></span>
+      <span x-show="tokenUsage?.total_tokens" class="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F5F2EB] border border-[#E2DAC8] text-[#3B4A1E]"
+            x-text="'Tokens: ' + tokenUsage.total_tokens + ' (~$' + (tokenUsage.estimated_cost_usd || 0) + ')'"></span>
     </div>
 
     <main id="main-content" class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
 
       <!-- Alerts -->
-      <div x-show="error" role="alert"
-        class="p-3.5 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-sm flex justify-between items-center">
+      <div x-show="error" role="alert" class="p-3.5 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-sm flex justify-between items-center">
         <span x-text="error"></span>
         <button @click="error = ''" class="font-bold px-2">&times;</button>
       </div>
-      <div x-show="notice" role="status"
-        class="p-3.5 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] text-sm flex justify-between items-center">
+      <div x-show="notice" role="status" class="p-3.5 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] text-sm flex justify-between items-center">
         <span x-text="notice"></span>
         <button @click="notice = ''" class="font-bold px-2">&times;</button>
       </div>
@@ -216,25 +174,32 @@
       <!-- ===================== TAB 1: JOB SEARCH & CV WORKSPACE ===================== -->
       <div x-show="activeTab === 'search'" class="space-y-6">
 
-        <!-- Step 1: CV Upload & Sample Picker -->
+        <!-- Step 1: Dual Mode — Upload CV OR Describe Skills, Frameworks & Experience -->
         <section class="surface rounded-2xl p-5 sm:p-6 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFECE3] pb-3.5">
             <div>
               <h2 class="text-base font-bold text-[#23281D]" x-text="t('step1Title')"></h2>
-              <p class="text-xs text-[#616758]" x-text="t('uploadHint')"></p>
+              <p class="text-xs text-[#616758]" x-text="t('step1Sub')"></p>
             </div>
-            <div x-show="analyzing" class="text-xs font-semibold text-[#556B2F]">⏳ Analyzing CV & health check...</div>
+            <div class="inline-flex p-1 rounded-xl bg-[#EFECE3] border border-[#E2DAC8] text-xs font-semibold">
+              <button type="button" @click="inputMode = 'upload'"
+                      :class="inputMode === 'upload' ? 'bg-[#556B2F] text-[#FFFDF9] shadow-sm' : 'text-[#3B4A1E] hover:text-[#23281D]'"
+                      class="px-3.5 py-1.5 rounded-lg transition" x-text="t('modeUpload')"></button>
+              <button type="button" @click="inputMode = 'describe'"
+                      :class="inputMode === 'describe' ? 'bg-[#556B2F] text-[#FFFDF9] shadow-sm' : 'text-[#3B4A1E] hover:text-[#23281D]'"
+                      class="px-3.5 py-1.5 rounded-lg transition" x-text="t('modeDescribe')"></button>
+            </div>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-            <label
-              class="md:col-span-6 block border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition"
-              :class="file ? 'border-[#556B2F] bg-[#EBF0E1]/60' : 'border-[#D5CCB6] hover:border-[#556B2F] bg-[#F5F2EB]/60'">
-              <input type="file" accept=".pdf,.docx,.txt" class="hidden"
-                @change="file = $event.target.files[0]; analyzeUploadedCV()" />
-              <div class="text-sm font-semibold text-[#23281D]" x-text="file ? '📄 ' + file.name : t('uploadPrompt')">
-              </div>
-              <div class="text-xs text-[#616758] mt-1">PDF, DOCX, or TXT · Scanned PDFs detected automatically</div>
+          <div x-show="analyzing" class="text-xs font-semibold text-[#556B2F]">⏳ Building & analyzing your profile...</div>
+
+          <!-- Mode A: Upload CV / Resume + Instant Samples -->
+          <div x-show="inputMode === 'upload'" class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+            <label class="md:col-span-6 block border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition"
+                   :class="file ? 'border-[#556B2F] bg-[#EBF0E1]/60' : 'border-[#D5CCB6] hover:border-[#556B2F] bg-[#F5F2EB]/60'">
+              <input type="file" accept=".pdf,.docx,.txt" class="hidden" @change="file = $event.target.files[0]; analyzeUploadedCV()" />
+              <div class="text-sm font-semibold text-[#23281D]" x-text="file ? '📄 ' + file.name : t('uploadPrompt')"></div>
+              <div class="text-xs text-[#616758] mt-1">PDF, DOCX, or TXT · Max 5 MB · Scanned PDFs detected automatically</div>
             </label>
 
             <div class="md:col-span-6 space-y-2.5">
@@ -242,10 +207,92 @@
               <div class="flex flex-wrap gap-2">
                 <template x-for="s in config.sample_cvs" :key="s.id">
                   <button type="button" @click="analyzeSampleCV(s.id)" :disabled="analyzing"
-                    class="px-3 py-1.5 rounded-lg bg-[#F5F2EB] hover:bg-[#EBF0E1] border border-[#E2DAC8] hover:border-[#556B2F] text-xs font-medium text-[#23281D] transition"
-                    x-text="s.label"></button>
+                          class="px-3 py-1.5 rounded-lg bg-[#F5F2EB] hover:bg-[#EBF0E1] border border-[#E2DAC8] hover:border-[#556B2F] text-xs font-medium text-[#23281D] transition"
+                          x-text="s.label"></button>
                 </template>
               </div>
+            </div>
+          </div>
+
+          <!-- Mode B: No CV Yet? Describe Your Skills, Frameworks & Experience -->
+          <div x-show="inputMode === 'describe'" class="space-y-3.5 text-xs">
+            <div class="p-3 rounded-xl bg-[#EBF0E1]/70 border border-[#C8D4B2] text-[#3B4A1E] text-xs">
+              Don't have a CV yet? Just explain your skills, frameworks/tools, and experience below — we'll turn it into a clean ATS-friendly CV, check its health, and match you with jobs immediately.
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Your Name</label>
+                <input type="text" x-model="builder.full_name" placeholder="e.g. Ali Raza"
+                       class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Field / Industry</label>
+                <input type="text" x-model="builder.field" placeholder="AI, Web Dev, Accounting, Marketing..."
+                       class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Experience Level</label>
+                <select x-model="builder.experience_level" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]">
+                  <option value="internship">Student / Intern</option>
+                  <option value="entry">Fresh Graduate / Entry</option>
+                  <option value="associate">Associate (1-2 yrs)</option>
+                  <option value="mid">Mid-Level (3-5 yrs)</option>
+                  <option value="senior">Senior (5+ yrs)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Location</label>
+                <input type="text" x-model="builder.location" placeholder="Islamabad, Pakistan / Remote"
+                       class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Skills You Know *</label>
+                <input type="text" x-model="builder.skills" placeholder="e.g. Python, C++, NLP, SQL, Financial Modeling, SEO"
+                       class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Frameworks & Tools You Know</label>
+                <input type="text" x-model="builder.frameworks" placeholder="e.g. PyTorch, FastAPI, LangChain, React, Docker, Excel, Figma"
+                       class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[#616758] font-medium mb-1">Explain Your Experience & Projects *</label>
+              <textarea rows="3" x-model="builder.experience"
+                        placeholder="Describe what you have built, internships, freelance work, or university projects in your own words (e.g. Built an NLP chatbot using FastAPI and PyTorch, interned for 3 months building REST APIs...)"
+                        class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]"></textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Target Roles (optional)</label>
+                <input type="text" x-model="builder.target_roles" placeholder="e.g. AI Engineer, Python Developer"
+                       class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Education (optional)</label>
+                <input type="text" x-model="builder.education" placeholder="e.g. BS Artificial Intelligence (2026)"
+                       class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Years of Experience</label>
+                <input type="number" min="0" max="40" step="0.5" x-model="builder.years_experience"
+                       class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span class="text-[11px] text-[#616758]">Acts as your CV for matching, tailoring, and cover letters — nothing is invented.</span>
+              <button type="button" @click="submitCVBuilder()"
+                      :disabled="analyzing || (!builder.skills.trim() && !builder.frameworks.trim() && !builder.experience.trim())"
+                      class="btn-olive px-5 py-2.5 rounded-xl font-bold text-xs shadow-sm transition">
+                Use as My CV & Analyze →
+              </button>
             </div>
           </div>
         </section>
@@ -260,20 +307,17 @@
                 <h2 class="text-sm font-bold text-[#23281D]" x-text="t('step2Title')"></h2>
                 <p class="text-[11px] text-[#616758]" x-text="t('editableHint')"></p>
               </div>
-              <span class="pill-olive px-2.5 py-0.5 rounded-full text-[11px] font-semibold capitalize"
-                x-text="profile?.field || 'General'"></span>
+              <span class="pill-olive px-2.5 py-0.5 rounded-full text-[11px] font-semibold capitalize" x-text="profile?.field || 'General'"></span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label class="block text-[#616758] font-medium mb-1">Field / Industry</label>
-                <input type="text" x-model="profile.field"
-                  class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+                <input type="text" x-model="profile.field" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
               </div>
               <div>
                 <label class="block text-[#616758] font-medium mb-1">Experience Level</label>
-                <select x-model="profile.experience_level"
-                  class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]">
+                <select x-model="profile.experience_level" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]">
                   <option value="internship">Internship</option>
                   <option value="entry">Entry / Fresh</option>
                   <option value="associate">Associate</option>
@@ -285,20 +329,17 @@
               </div>
               <div>
                 <label class="block text-[#616758] font-medium mb-1">Search Queries (comma-separated)</label>
-                <input type="text" x-model="queriesInput"
-                  class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+                <input type="text" x-model="queriesInput" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
               </div>
               <div>
                 <label class="block text-[#616758] font-medium mb-1">Target Locations (include Remote)</label>
-                <input type="text" x-model="locationsInput"
-                  class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+                <input type="text" x-model="locationsInput" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
               </div>
             </div>
 
             <div class="text-xs">
               <label class="block text-[#616758] font-medium mb-1">Skills</label>
-              <textarea rows="2" x-model="skillsInput"
-                class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]"></textarea>
+              <textarea rows="2" x-model="skillsInput" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]"></textarea>
             </div>
 
             <!-- Sources -->
@@ -306,9 +347,8 @@
               <label class="block text-[#616758] font-medium">Job Sources</label>
               <div class="flex flex-wrap gap-1.5">
                 <template x-for="src in config.sources" :key="src.id">
-                  <label
-                    class="px-2.5 py-1 rounded-full border text-xs font-medium cursor-pointer transition select-none"
-                    :class="selectedSources.includes(src.id) ? 'bg-[#EBF0E1] border-[#556B2F] text-[#3B4A1E]' : 'bg-[#F5F2EB] border-[#E2DAC8] text-[#616758]'">
+                  <label class="px-2.5 py-1 rounded-full border text-xs font-medium cursor-pointer transition select-none"
+                         :class="selectedSources.includes(src.id) ? 'bg-[#EBF0E1] border-[#556B2F] text-[#3B4A1E]' : 'bg-[#F5F2EB] border-[#E2DAC8] text-[#616758]'">
                     <input type="checkbox" :value="src.id" x-model="selectedSources" class="hidden" />
                     <span x-text="src.label"></span>
                   </label>
@@ -316,15 +356,11 @@
               </div>
 
               <details class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
-                <summary class="cursor-pointer font-semibold text-[#3B4A1E]">+ Add Custom Company Boards (Greenhouse /
-                  Lever / Ashby)</summary>
+                <summary class="cursor-pointer font-semibold text-[#3B4A1E]">+ Add Custom Company Boards (Greenhouse / Lever / Ashby)</summary>
                 <div class="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input type="text" x-model="customBoards.greenhouse" placeholder="Greenhouse: stripe, gitlab"
-                    class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
-                  <input type="text" x-model="customBoards.lever" placeholder="Lever: netflix, spotify"
-                    class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
-                  <input type="text" x-model="customBoards.ashby" placeholder="Ashby: linear, notion"
-                    class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
+                  <input type="text" x-model="customBoards.greenhouse" placeholder="Greenhouse: stripe, gitlab" class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
+                  <input type="text" x-model="customBoards.lever" placeholder="Lever: netflix, spotify" class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
+                  <input type="text" x-model="customBoards.ashby" placeholder="Ashby: linear, notion" class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
                 </div>
               </details>
             </div>
@@ -351,19 +387,18 @@
               </div>
               <div>
                 <label class="block text-[#616758] mb-1">Min Match %</label>
-                <input type="number" min="0" max="95" step="5" x-model="minMatch"
-                  class="w-full px-2.5 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
+                <input type="number" min="0" max="95" step="5" x-model="minMatch" class="w-full px-2.5 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
               </div>
             </div>
 
             <div class="flex items-center gap-2 pt-1">
               <button @click="startSearch()" :disabled="searching || selectedSources.length === 0"
-                class="btn-olive flex-1 py-3 rounded-xl font-bold text-sm transition shadow-sm">
+                      class="btn-olive flex-1 py-3 rounded-xl font-bold text-sm transition shadow-sm">
                 <span x-show="!searching" x-text="t('startSearch')"></span>
                 <span x-show="searching" x-text="t('searching')"></span>
               </button>
               <button x-show="searching" @click="cancelSearch()" type="button"
-                class="px-4 py-3 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-xs font-bold">
+                      class="px-4 py-3 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-xs font-bold">
                 Cancel
               </button>
             </div>
@@ -377,15 +412,19 @@
                 <h2 class="text-sm font-bold text-[#23281D]" x-text="t('cvHealthTitle')"></h2>
                 <p class="text-[11px] text-[#616758]">Honest review of your current CV</p>
               </div>
-              <div
-                class="px-3 py-1 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] font-extrabold text-base"
-                x-text="(health?.overall_score || 0) + '/100'"></div>
+              <div class="flex items-center gap-2">
+                <a x-show="runId && generatedFromForm" :href="'/api/runs/' + runId + '/download-cv'"
+                   class="px-2.5 py-1 rounded-lg bg-[#F5F2EB] hover:bg-[#EBF0E1] border border-[#E2DAC8] text-[11px] font-semibold text-[#3B4A1E]">
+                  ⬇ Download CV
+                </a>
+                <div class="px-3 py-1 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] font-extrabold text-base"
+                     x-text="(health?.overall_score || 0) + '/100'"></div>
+              </div>
             </div>
 
             <div class="flex flex-wrap gap-1.5">
               <template x-for="st in (health?.strengths || [])" :key="st">
-                <span class="px-2.5 py-1 rounded-lg bg-[#EBF0E1] text-[#3B4A1E] text-xs font-medium"
-                  x-text="'✓ ' + st"></span>
+                <span class="px-2.5 py-1 rounded-lg bg-[#EBF0E1] text-[#3B4A1E] text-xs font-medium" x-text="'✓ ' + st"></span>
               </template>
             </div>
 
@@ -406,7 +445,8 @@
           <div class="text-[11px] font-bold uppercase tracking-wider text-[#616758]">Live Source Status</div>
           <div class="flex flex-wrap gap-2">
             <template x-for="s in sourceStatuses" :key="s.source">
-              <div class="px-2.5 py-1 rounded-lg text-xs border font-medium flex items-center gap-1.5" :class="{
+              <div class="px-2.5 py-1 rounded-lg text-xs border font-medium flex items-center gap-1.5"
+                   :class="{
                      'bg-[#EBF0E1] border-[#C8D4B2] text-[#3B4A1E]': s.status === 'success',
                      'bg-[#F5F2EB] border-[#E2DAC8] text-[#616758]': s.status === 'empty',
                      'bg-[#FDF6E7] border-[#E8D09B] text-[#7A5710]': s.status === 'blocked' || s.status === 'timeout',
@@ -418,19 +458,15 @@
             </template>
           </div>
           <template x-for="s in sourceStatuses.filter(x => x.widened_suggestion)" :key="'w'+s.source">
-            <div class="text-xs text-[#7A5710] bg-[#FDF6E7] border border-[#E8D09B] p-2.5 rounded-lg"
-              x-text="s.widened_suggestion"></div>
+            <div class="text-xs text-[#7A5710] bg-[#FDF6E7] border border-[#E8D09B] p-2.5 rounded-lg" x-text="s.widened_suggestion"></div>
           </template>
         </div>
 
         <!-- Results Filter Bar -->
-        <div x-show="primaryJobs.length > 0 || otherJobs.length > 0"
-          class="surface rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div x-show="primaryJobs.length > 0 || otherJobs.length > 0" class="surface rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div class="flex flex-wrap items-center gap-2.5">
-            <input type="text" x-model="filterText" placeholder="Filter title or company..."
-              class="px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
-            <select x-model="filterSource"
-              class="px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]">
+            <input type="text" x-model="filterText" placeholder="Filter title or company..." class="px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+            <select x-model="filterSource" class="px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]">
               <option value="">All Sources</option>
               <template x-for="src in config.sources" :key="'f'+src.id">
                 <option :value="src.id" x-text="src.label"></option>
@@ -473,75 +509,59 @@
                   <div class="flex items-start justify-between gap-3">
                     <div class="space-y-1">
                       <div class="flex items-center gap-1.5 flex-wrap">
-                        <span class="pill-olive px-2 py-0.5 rounded-md text-[10px] font-bold uppercase"
-                          x-text="item.job.portal"></span>
-                        <span x-show="item.job.work_type"
-                          class="px-2 py-0.5 rounded-md text-[10px] font-semibold capitalize bg-[#F5F2EB] text-[#616758]"
-                          x-text="item.job.work_type"></span>
-                        <span x-show="item.job.visa_sponsorship === true"
-                          class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#EBF0E1] text-[#3B4A1E]">Visa
-                          Sponsored</span>
-                        <span x-show="item.scoring_method === 'keyword_fallback'"
-                          class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#FDF6E7] text-[#7A5710] border border-[#E8D09B]">Keyword
-                          Estimate</span>
+                        <span class="pill-olive px-2 py-0.5 rounded-md text-[10px] font-bold uppercase" x-text="item.job.portal"></span>
+                        <span x-show="item.job.work_type" class="px-2 py-0.5 rounded-md text-[10px] font-semibold capitalize bg-[#F5F2EB] text-[#616758]" x-text="item.job.work_type"></span>
+                        <span x-show="item.job.visa_sponsorship === true" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#EBF0E1] text-[#3B4A1E]">Visa Sponsored</span>
+                        <span x-show="item.scoring_method === 'keyword_fallback'" class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#FDF6E7] text-[#7A5710] border border-[#E8D09B]">Keyword Estimate</span>
                       </div>
                       <a :href="item.job.url || '#'" target="_blank" rel="noopener noreferrer"
-                        class="block text-base font-bold text-[#23281D] hover:text-[#556B2F] leading-snug"
-                        x-text="item.job.title"></a>
+                         class="block text-base font-bold text-[#23281D] hover:text-[#556B2F] leading-snug"
+                         x-text="item.job.title"></a>
                       <div class="text-xs text-[#616758]">
                         <span class="font-semibold text-[#23281D]" x-text="item.job.company || 'Company'"></span>
                         · <span x-text="item.job.location || 'Remote'"></span>
-                        <span x-show="item.job.salary"> · <span class="text-[#3B4A1E] font-semibold"
-                            x-text="item.job.salary"></span></span>
+                        <span x-show="item.job.salary"> · <span class="text-[#3B4A1E] font-semibold" x-text="item.job.salary"></span></span>
                       </div>
                     </div>
 
                     <div class="shrink-0 px-2.5 py-1.5 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-center">
-                      <div class="text-lg font-extrabold text-[#3B4A1E] leading-none" x-text="item.match_score + '%'">
-                      </div>
-                      <div class="text-[9px] uppercase font-bold text-[#556B2F] mt-0.5"
-                        x-text="item.is_ai_verdict ? 'AI Match' : 'Estimate'"></div>
+                      <div class="text-lg font-extrabold text-[#3B4A1E] leading-none" x-text="item.match_score + '%'"></div>
+                      <div class="text-[9px] uppercase font-bold text-[#556B2F] mt-0.5" x-text="item.is_ai_verdict ? 'AI Match' : 'Estimate'"></div>
                     </div>
                   </div>
 
                   <template x-for="warn in (item.job.scam_warnings || [])" :key="warn">
-                    <div class="p-2.5 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-xs"
-                      x-text="'⚠ ' + warn"></div>
+                    <div class="p-2.5 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-xs" x-text="'⚠ ' + warn"></div>
                   </template>
 
                   <p class="text-xs text-[#4A5043] leading-relaxed" x-text="item.verdict"></p>
 
                   <div class="flex flex-wrap gap-1.5">
                     <template x-for="s in item.matched_skills.slice(0, 5)" :key="'m'+s">
-                      <span class="px-2 py-0.5 rounded-md text-[11px] bg-[#EBF0E1] text-[#3B4A1E] font-medium"
-                        x-text="'✓ ' + s"></span>
+                      <span class="px-2 py-0.5 rounded-md text-[11px] bg-[#EBF0E1] text-[#3B4A1E] font-medium" x-text="'✓ ' + s"></span>
                     </template>
                     <template x-for="s in item.missing_skills.slice(0, 3)" :key="'x'+s">
-                      <span
-                        class="px-2 py-0.5 rounded-md text-[11px] bg-[#F5F2EB] text-[#616758] border border-[#E2DAC8]"
-                        x-text="'Gap: ' + s"></span>
+                      <span class="px-2 py-0.5 rounded-md text-[11px] bg-[#F5F2EB] text-[#616758] border border-[#E2DAC8]" x-text="'Gap: ' + s"></span>
                     </template>
                   </div>
                 </div>
 
                 <div class="pt-3 border-t border-[#EFECE3] flex flex-wrap items-center justify-between gap-2">
                   <div class="flex gap-1.5">
-                    <button @click="openDetailModal(item)"
-                      class="px-3 py-1.5 rounded-lg bg-[#F5F2EB] hover:bg-[#E6E1D3] border border-[#E2DAC8] text-[#23281D] text-xs font-semibold">
+                    <button @click="openDetailModal(item)" class="px-3 py-1.5 rounded-lg bg-[#F5F2EB] hover:bg-[#E6E1D3] border border-[#E2DAC8] text-[#23281D] text-xs font-semibold">
                       Inspect & Tailor
                     </button>
-                    <button @click="saveToTracker(item.job, 'saved')"
-                      class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] hover:bg-[#EBF0E1] border border-[#E2DAC8] text-[#3B4A1E] text-xs font-medium">
+                    <button @click="saveToTracker(item.job, 'saved')" class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] hover:bg-[#EBF0E1] border border-[#E2DAC8] text-[#3B4A1E] text-xs font-medium">
                       + Board
                     </button>
                   </div>
                   <div class="flex gap-1.5">
                     <button x-show="item.job.contact_email" @click="openDetailModal(item, 'draft')"
-                      class="btn-olive px-3 py-1.5 rounded-lg text-xs font-semibold">
+                            class="btn-olive px-3 py-1.5 rounded-lg text-xs font-semibold">
                       ✉ Draft
                     </button>
                     <a x-show="item.job.url" :href="item.job.url" target="_blank" rel="noopener noreferrer"
-                      class="px-3 py-1.5 rounded-lg bg-[#3B4A1E] hover:bg-[#2E3B17] text-[#FFFDF9] text-xs font-semibold">
+                       class="px-3 py-1.5 rounded-lg bg-[#3B4A1E] hover:bg-[#2E3B17] text-[#FFFDF9] text-xs font-semibold">
                       Open ↗
                     </a>
                   </div>
@@ -554,26 +574,18 @@
         <!-- Other Possibilities (< minMatch) -->
         <details x-show="filteredOther.length > 0" class="surface rounded-2xl p-5">
           <summary class="cursor-pointer font-bold text-[#3B4A1E] text-sm">
-            Other Possibilities below <span x-text="minMatch + '%'"></span> (<span
-              x-text="filteredOther.length"></span>)
+            Other Possibilities below <span x-text="minMatch + '%'"></span> (<span x-text="filteredOther.length"></span>)
           </summary>
           <div class="mt-4 space-y-2.5">
             <template x-for="item in filteredOther" :key="'o'+item.job.job_id">
-              <div
-                class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] flex flex-wrap items-center justify-between gap-3">
+              <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <a :href="item.job.url || '#'" target="_blank" rel="noopener noreferrer"
-                    class="font-semibold text-[#23281D] hover:text-[#556B2F] text-sm" x-text="item.job.title"></a>
-                  <div class="text-xs text-[#616758]"
-                    x-text="(item.job.company || 'Company') + ' · ' + (item.job.location || 'Remote') + ' · ' + item.job.portal">
-                  </div>
+                  <a :href="item.job.url || '#'" target="_blank" rel="noopener noreferrer" class="font-semibold text-[#23281D] hover:text-[#556B2F] text-sm" x-text="item.job.title"></a>
+                  <div class="text-xs text-[#616758]" x-text="(item.job.company || 'Company') + ' · ' + (item.job.location || 'Remote') + ' · ' + item.job.portal"></div>
                 </div>
                 <div class="flex items-center gap-2">
-                  <span
-                    class="px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8] text-[#3B4A1E] text-xs font-bold"
-                    x-text="item.match_score + '%'"></span>
-                  <button @click="openDetailModal(item)"
-                    class="px-3 py-1 rounded-lg bg-[#FFFDF9] hover:bg-[#EBF0E1] border border-[#E2DAC8] text-xs font-medium text-[#23281D]">Details</button>
+                  <span class="px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8] text-[#3B4A1E] text-xs font-bold" x-text="item.match_score + '%'"></span>
+                  <button @click="openDetailModal(item)" class="px-3 py-1 rounded-lg bg-[#FFFDF9] hover:bg-[#EBF0E1] border border-[#E2DAC8] text-xs font-medium text-[#23281D]">Details</button>
                 </div>
               </div>
             </template>
@@ -595,21 +607,17 @@
             <div class="kanban-col rounded-2xl p-3 space-y-3 min-h-[260px]">
               <div class="flex items-center justify-between px-1">
                 <span class="text-xs font-extrabold uppercase tracking-wider text-[#3B4A1E]" x-text="col.label"></span>
-                <span
-                  class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FFFDF9] border border-[#E2DAC8] text-[#556B2F]"
-                  x-text="trackerItems.filter(a => a.status === col.id).length"></span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FFFDF9] border border-[#E2DAC8] text-[#556B2F]"
+                      x-text="trackerItems.filter(a => a.status === col.id).length"></span>
               </div>
 
               <div class="space-y-2.5">
                 <template x-for="app in trackerItems.filter(a => a.status === col.id)" :key="app.id">
                   <div class="surface rounded-xl p-3 space-y-2 text-xs">
-                    <a :href="app.url || '#'" target="_blank"
-                      class="block font-bold text-[#23281D] hover:text-[#556B2F] leading-snug" x-text="app.title"></a>
-                    <div class="text-[11px] text-[#616758]" x-text="(app.company || 'Company') + ' · ' + app.portal">
-                    </div>
+                    <a :href="app.url || '#'" target="_blank" class="block font-bold text-[#23281D] hover:text-[#556B2F] leading-snug" x-text="app.title"></a>
+                    <div class="text-[11px] text-[#616758]" x-text="(app.company || 'Company') + ' · ' + app.portal"></div>
 
-                    <select x-model="app.status" @change="updateTracker(app)"
-                      class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]">
+                    <select x-model="app.status" @change="updateTracker(app)" class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]">
                       <option value="saved">Saved</option>
                       <option value="applied">Applied</option>
                       <option value="interview">Interview</option>
@@ -617,16 +625,14 @@
                       <option value="rejected">Rejected</option>
                     </select>
 
-                    <input type="date" x-model="app.follow_up_date" @change="updateTracker(app)"
-                      aria-label="Follow-up date"
-                      class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]" />
+                    <input type="date" x-model="app.follow_up_date" @change="updateTracker(app)" aria-label="Follow-up date"
+                           class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]" />
 
                     <input type="text" x-model="app.notes" @blur="updateTracker(app)" placeholder="Add note..."
-                      class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]" />
+                           class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]" />
 
                     <div class="text-end">
-                      <button @click="deleteTracker(app.id)"
-                        class="text-[11px] text-[#8C2D19] hover:underline">Remove</button>
+                      <button @click="deleteTracker(app.id)" class="text-[11px] text-[#8C2D19] hover:underline">Remove</button>
                     </div>
                   </div>
                 </template>
@@ -640,8 +646,7 @@
       <section x-show="activeTab === 'skills'" class="surface rounded-2xl p-6 space-y-4">
         <div>
           <h2 class="text-lg font-extrabold text-[#23281D]">Skill Gap Report</h2>
-          <p class="text-xs text-[#616758]">Most requested skills missing from your CV across matched roles, with a
-            small portfolio project idea for each.</p>
+          <p class="text-xs text-[#616758]">Most requested skills missing from your CV across matched roles, with a small portfolio project idea for each.</p>
         </div>
         <div x-show="!skillGap || !skillGap.gaps?.length" class="text-sm text-[#616758] py-10 text-center">
           Run a job search first to see your personalized skill gap roadmap.
@@ -651,8 +656,7 @@
             <div class="p-4 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] space-y-2">
               <div class="flex items-center justify-between">
                 <span class="font-bold text-[#3B4A1E] text-sm" x-text="'#' + g.priority + ' ' + g.skill"></span>
-                <span class="pill-olive text-[11px] px-2 py-0.5 rounded-full font-semibold"
-                  x-text="g.frequency + ' jobs'"></span>
+                <span class="pill-olive text-[11px] px-2 py-0.5 rounded-full font-semibold" x-text="g.frequency + ' jobs'"></span>
               </div>
               <p class="text-xs text-[#23281D]" x-text="g.reason"></p>
               <p class="text-xs text-[#616758]"><b>Project idea:</b> <span x-text="g.project_idea"></span></p>
@@ -664,33 +668,21 @@
   </div>
 
   <!-- ===================== JOB INSPECTOR & TOOLS MODAL ===================== -->
-  <div x-show="detailModal"
-    class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4"
-    style="display:none;" role="dialog" aria-modal="true">
+  <div x-show="detailModal" class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4" style="display:none;" role="dialog" aria-modal="true">
     <div class="surface rounded-2xl max-w-3xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4 shadow-2xl">
       <div class="flex items-start justify-between border-b border-[#EFECE3] pb-3">
         <div>
           <h3 class="text-lg font-extrabold text-[#23281D]" x-text="activeItem?.job?.title || ''"></h3>
-          <p class="text-xs text-[#616758]"
-            x-text="(activeItem?.job?.company || '') + ' · ' + (activeItem?.job?.location || '')"></p>
+          <p class="text-xs text-[#616758]" x-text="(activeItem?.job?.company || '') + ' · ' + (activeItem?.job?.location || '')"></p>
         </div>
-        <button @click="detailModal = false" class="text-[#616758] hover:text-[#23281D] text-2xl leading-none"
-          aria-label="Close">&times;</button>
+        <button @click="detailModal = false" class="text-[#616758] hover:text-[#23281D] text-2xl leading-none" aria-label="Close">&times;</button>
       </div>
 
       <div class="flex flex-wrap gap-2 text-xs border-b border-[#EFECE3] pb-3">
-        <button @click="modalTab = 'overview'"
-          :class="modalTab === 'overview' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'"
-          class="px-3 py-1.5 rounded-lg">Score & Evidence</button>
-        <button @click="modalTab = 'tailor'; loadTailoredCV()"
-          :class="modalTab === 'tailor' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'"
-          class="px-3 py-1.5 rounded-lg">Tailored CV</button>
-        <button @click="modalTab = 'draft'; loadDraft()"
-          :class="modalTab === 'draft' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'"
-          class="px-3 py-1.5 rounded-lg">Cover Letter & Email</button>
-        <button @click="modalTab = 'interview'; loadInterviewQuestions()"
-          :class="modalTab === 'interview' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'"
-          class="px-3 py-1.5 rounded-lg">Interview Practice</button>
+        <button @click="modalTab = 'overview'" :class="modalTab === 'overview' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'" class="px-3 py-1.5 rounded-lg">Score & Evidence</button>
+        <button @click="modalTab = 'tailor'; loadTailoredCV()" :class="modalTab === 'tailor' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'" class="px-3 py-1.5 rounded-lg">Tailored CV</button>
+        <button @click="modalTab = 'draft'; loadDraft()" :class="modalTab === 'draft' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'" class="px-3 py-1.5 rounded-lg">Cover Letter & Email</button>
+        <button @click="modalTab = 'interview'; loadInterviewQuestions()" :class="modalTab === 'interview' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'" class="px-3 py-1.5 rounded-lg">Interview Practice</button>
       </div>
 
       <!-- Sub-tab 1: Overview -->
@@ -698,23 +690,19 @@
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-center">
             <div class="text-[#616758]">Skills (45%)</div>
-            <div class="text-lg font-extrabold text-[#3B4A1E]"
-              x-text="(activeItem?.breakdown?.skills_score || 0) + '%'"></div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]" x-text="(activeItem?.breakdown?.skills_score || 0) + '%'"></div>
           </div>
           <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-center">
             <div class="text-[#616758]">Experience (25%)</div>
-            <div class="text-lg font-extrabold text-[#3B4A1E]"
-              x-text="(activeItem?.breakdown?.experience_score || 0) + '%'"></div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]" x-text="(activeItem?.breakdown?.experience_score || 0) + '%'"></div>
           </div>
           <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-center">
             <div class="text-[#616758]">Level (15%)</div>
-            <div class="text-lg font-extrabold text-[#3B4A1E]" x-text="(activeItem?.breakdown?.level_score || 0) + '%'">
-            </div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]" x-text="(activeItem?.breakdown?.level_score || 0) + '%'"></div>
           </div>
           <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-center">
             <div class="text-[#616758]">Location (15%)</div>
-            <div class="text-lg font-extrabold text-[#3B4A1E]"
-              x-text="(activeItem?.breakdown?.location_score || 0) + '%'"></div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]" x-text="(activeItem?.breakdown?.location_score || 0) + '%'"></div>
           </div>
         </div>
 
@@ -722,11 +710,10 @@
           <div class="font-bold text-[#23281D]">Verified Job Description Quotes</div>
           <template x-for="ev in (activeItem?.evidence || [])" :key="ev.skill + ev.quote">
             <div class="p-2.5 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] flex items-center justify-between gap-2">
-              <span><b class="text-[#3B4A1E]" x-text="ev.skill"></b> (<span x-text="ev.status"></span>): "<span
-                  x-text="ev.quote"></span>"</span>
+              <span><b class="text-[#3B4A1E]" x-text="ev.skill"></b> (<span x-text="ev.status"></span>): "<span x-text="ev.quote"></span>"</span>
               <span class="shrink-0 px-2 py-0.5 rounded text-[10px] font-bold"
-                :class="ev.verified ? 'bg-[#EBF0E1] text-[#3B4A1E]' : 'bg-[#EFECE3] text-[#616758]'"
-                x-text="ev.verified ? 'Verified' : 'Unverified'"></span>
+                    :class="ev.verified ? 'bg-[#EBF0E1] text-[#3B4A1E]' : 'bg-[#EFECE3] text-[#616758]'"
+                    x-text="ev.verified ? 'Verified' : 'Unverified'"></span>
             </div>
           </template>
         </div>
@@ -735,41 +722,31 @@
           <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
             <div class="font-bold text-[#3B4A1E] mb-1.5">CV Tweaks for This Role</div>
             <ul class="list-disc pl-4 space-y-1 text-[#23281D]">
-              <template x-for="tw in (activeItem?.resume_tweaks || [])" :key="tw">
-                <li x-text="tw"></li>
-              </template>
+              <template x-for="tw in (activeItem?.resume_tweaks || [])" :key="tw"><li x-text="tw"></li></template>
             </ul>
           </div>
           <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
             <div class="font-bold text-[#3B4A1E] mb-1.5">Interview Focus Topics</div>
             <ul class="list-disc pl-4 space-y-1 text-[#23281D]">
-              <template x-for="inf in (activeItem?.interview_focus || [])" :key="inf">
-                <li x-text="inf"></li>
-              </template>
+              <template x-for="inf in (activeItem?.interview_focus || [])" :key="inf"><li x-text="inf"></li></template>
             </ul>
           </div>
         </div>
 
-        <div x-show="activeItem?.job?.description"
-          class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] max-h-48 overflow-y-auto text-[#4A5043] whitespace-pre-line"
-          x-text="activeItem?.job?.description"></div>
+        <div x-show="activeItem?.job?.description" class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] max-h-48 overflow-y-auto text-[#4A5043] whitespace-pre-line" x-text="activeItem?.job?.description"></div>
       </div>
 
       <!-- Sub-tab 2: Tailored CV -->
       <div x-show="modalTab === 'tailor'" class="space-y-3 text-xs">
-        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Generating honest before/after
-          CV draft...</div>
+        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Generating honest before/after CV draft...</div>
         <div x-show="!modalLoading && tailoredDraft" class="space-y-3">
-          <div class="p-2.5 rounded-lg bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] font-medium"
-            x-text="tailoredDraft?.note"></div>
+          <div class="p-2.5 rounded-lg bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] font-medium" x-text="tailoredDraft?.note"></div>
           <template x-for="ch in (tailoredDraft?.changes || [])" :key="ch.section + ch.before">
             <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] space-y-2">
               <div class="font-bold text-[#3B4A1E]" x-text="ch.section"></div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div class="p-2.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"><b class="text-[#616758]">Before:</b>
-                  <span x-text="ch.before"></span></div>
-                <div class="p-2.5 rounded-lg bg-[#EBF0E1] border border-[#C8D4B2]"><b class="text-[#3B4A1E]">After:</b>
-                  <span x-text="ch.after"></span></div>
+                <div class="p-2.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"><b class="text-[#616758]">Before:</b> <span x-text="ch.before"></span></div>
+                <div class="p-2.5 rounded-lg bg-[#EBF0E1] border border-[#C8D4B2]"><b class="text-[#3B4A1E]">After:</b> <span x-text="ch.after"></span></div>
               </div>
               <div class="text-[#616758]" x-text="'Why: ' + ch.reason"></div>
             </div>
@@ -798,49 +775,37 @@
           <button @click="loadDraft()" class="btn-olive px-3 py-1.5 rounded-lg font-semibold">Regenerate</button>
         </div>
 
-        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Drafting email and cover
-          letter...</div>
+        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Drafting email and cover letter...</div>
         <div x-show="!modalLoading && draftData" class="space-y-3">
-          <input type="email" x-model="draftTo" placeholder="Hiring email (e.g. hr@company.com)"
-            class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
-          <input type="text" x-model="draftData.subject"
-            class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
-          <textarea rows="7" x-model="draftData.email_body"
-            class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
+          <input type="email" x-model="draftTo" placeholder="Hiring email (e.g. hr@company.com)" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
+          <input type="text" x-model="draftData.subject" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
+          <textarea rows="7" x-model="draftData.email_body" class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
 
           <div class="flex flex-wrap gap-2">
-            <a :href="gmailUrl()" target="_blank" @click="saveToTracker(activeItem.job, 'applied')"
-              class="btn-olive px-3.5 py-2 rounded-xl font-semibold">📧 Open in Gmail (attach CV)</a>
-            <a :href="outlookUrl()" target="_blank" @click="saveToTracker(activeItem.job, 'applied')"
-              class="px-3.5 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D] font-semibold">📨 Open
-              in Outlook</a>
+            <a :href="gmailUrl()" target="_blank" @click="saveToTracker(activeItem.job, 'applied')" class="btn-olive px-3.5 py-2 rounded-xl font-semibold">📧 Open in Gmail (attach CV)</a>
+            <a :href="outlookUrl()" target="_blank" @click="saveToTracker(activeItem.job, 'applied')" class="px-3.5 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D] font-semibold">📨 Open in Outlook</a>
           </div>
 
           <details class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
             <summary class="cursor-pointer font-semibold text-[#3B4A1E]">View Full Cover Letter</summary>
-            <textarea rows="8" x-model="draftData.cover_letter"
-              class="mt-2 w-full px-3 py-2 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"></textarea>
+            <textarea rows="8" x-model="draftData.cover_letter" class="mt-2 w-full px-3 py-2 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"></textarea>
           </details>
         </div>
       </div>
 
       <!-- Sub-tab 4: Interview Practice -->
       <div x-show="modalTab === 'interview'" class="space-y-3 text-xs">
-        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Preparing tailored interview
-          questions...</div>
+        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Preparing tailored interview questions...</div>
         <template x-for="(q, idx) in interviewQuestions" :key="idx">
           <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] space-y-2">
             <div class="font-bold text-[#23281D]" x-text="(idx + 1) + '. ' + q.question"></div>
             <div class="text-[#616758]" x-text="'[' + q.category + '] ' + q.why_asked"></div>
-            <textarea rows="3" x-model="q.userAnswer" placeholder="Type your practice answer here..."
-              class="w-full px-3 py-2 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"></textarea>
-            <button @click="submitInterviewAnswer(q)" :disabled="!q.userAnswer"
-              class="btn-olive px-3 py-1.5 rounded-lg font-semibold">Get Feedback</button>
+            <textarea rows="3" x-model="q.userAnswer" placeholder="Type your practice answer here..." class="w-full px-3 py-2 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"></textarea>
+            <button @click="submitInterviewAnswer(q)" :disabled="!q.userAnswer" class="btn-olive px-3 py-1.5 rounded-lg font-semibold">Get Feedback</button>
             <div x-show="q.feedback" class="p-3 rounded-lg bg-[#EBF0E1] border border-[#C8D4B2] space-y-1">
               <div class="font-bold text-[#3B4A1E]" x-text="'Score: ' + (q.feedback?.score || 0) + '/100'"></div>
               <div class="text-[#23281D]" x-text="'Strengths: ' + (q.feedback?.strengths || []).join(' | ')"></div>
-              <div class="text-[#4A5043]" x-text="'Improvements: ' + (q.feedback?.improvements || []).join(' | ')">
-              </div>
+              <div class="text-[#4A5043]" x-text="'Improvements: ' + (q.feedback?.improvements || []).join(' | ')"></div>
             </div>
           </div>
         </template>
@@ -849,64 +814,44 @@
   </div>
 
   <!-- ===================== CV BUILDER MODAL ===================== -->
-  <div x-show="builderModal"
-    class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4"
-    style="display:none;" role="dialog" aria-modal="true">
+  <div x-show="builderModal" class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4" style="display:none;" role="dialog" aria-modal="true">
     <div class="surface rounded-2xl max-w-xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-3 text-xs shadow-2xl">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-bold text-[#23281D]">Quick ATS-Friendly CV Builder</h3>
-        <button @click="builderModal = false"
-          class="text-[#616758] hover:text-[#23281D] text-2xl leading-none">&times;</button>
+        <button @click="builderModal = false" class="text-[#616758] hover:text-[#23281D] text-2xl leading-none">&times;</button>
       </div>
       <div class="grid grid-cols-2 gap-2.5">
-        <input type="text" x-model="builder.full_name" placeholder="Full Name *"
-          class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
-        <input type="text" x-model="builder.field" placeholder="Field (Accounting, AI, Marketing...)"
-          class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
-        <input type="email" x-model="builder.email" placeholder="Email"
-          class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
-        <input type="text" x-model="builder.location" placeholder="City, Country"
-          class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="text" x-model="builder.full_name" placeholder="Full Name *" class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="text" x-model="builder.field" placeholder="Field (Accounting, AI, Marketing...)" class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="email" x-model="builder.email" placeholder="Email" class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="text" x-model="builder.location" placeholder="City, Country" class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
       </div>
-      <input type="text" x-model="builder.headline" placeholder="2-sentence summary of your background"
-        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
-      <textarea rows="2" x-model="builder.education" placeholder="Education (degree, university, year)"
-        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
-      <textarea rows="3" x-model="builder.experience" placeholder="Experience / Internships (real tasks and outcomes)"
-        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
-      <textarea rows="2" x-model="builder.projects" placeholder="Projects or Volunteer Work"
-        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
-      <input type="text" x-model="builder.skills" placeholder="Skills (comma-separated)"
-        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
-      <button @click="submitCVBuilder()" :disabled="!builder.full_name"
-        class="btn-olive w-full py-2.5 rounded-xl font-bold">Build & Analyze CV</button>
+      <input type="text" x-model="builder.headline" placeholder="2-sentence summary of your background" class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+      <textarea rows="2" x-model="builder.education" placeholder="Education (degree, university, year)" class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
+      <textarea rows="3" x-model="builder.experience" placeholder="Experience / Internships (real tasks and outcomes)" class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
+      <textarea rows="2" x-model="builder.projects" placeholder="Projects or Volunteer Work" class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
+      <input type="text" x-model="builder.skills" placeholder="Skills (comma-separated)" class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+      <button @click="submitCVBuilder()" :disabled="!builder.full_name" class="btn-olive w-full py-2.5 rounded-xl font-bold">Build & Analyze CV</button>
     </div>
   </div>
 
   <!-- ===================== AUTH MODAL ===================== -->
-  <div x-show="authModal"
-    class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4"
-    style="display:none;" role="dialog" aria-modal="true">
+  <div x-show="authModal" class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4" style="display:none;" role="dialog" aria-modal="true">
     <div class="surface rounded-2xl max-w-sm w-full p-6 space-y-3 text-xs shadow-2xl">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-bold text-[#23281D]" x-text="user ? 'Account' : 'Sign In / Register'"></h3>
-        <button @click="authModal = false"
-          class="text-[#616758] hover:text-[#23281D] text-2xl leading-none">&times;</button>
+        <button @click="authModal = false" class="text-[#616758] hover:text-[#23281D] text-2xl leading-none">&times;</button>
       </div>
       <div x-show="user" class="space-y-3">
         <div class="text-[#4A5043]">Signed in as <b x-text="user?.email"></b></div>
-        <button @click="logout()" class="w-full py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] font-semibold">Sign
-          Out</button>
+        <button @click="logout()" class="w-full py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] font-semibold">Sign Out</button>
       </div>
       <div x-show="!user" class="space-y-3">
-        <input type="email" x-model="authForm.email" placeholder="Email"
-          class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
-        <input type="password" x-model="authForm.password" placeholder="Password (min 6 chars)"
-          class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="email" x-model="authForm.email" placeholder="Email" class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="password" x-model="authForm.password" placeholder="Password (min 6 chars)" class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
         <div class="flex gap-2">
           <button @click="login()" class="btn-olive flex-1 py-2 rounded-xl font-bold">Sign In</button>
-          <button @click="register()"
-            class="flex-1 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] font-semibold">Register</button>
+          <button @click="register()" class="flex-1 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] font-semibold">Register</button>
         </div>
       </div>
     </div>
@@ -924,7 +869,7 @@
         signIn: 'Sign In',
         privacyNotice: 'Privacy: CV text is sent to your configured LLM for analysis and automatically deleted after retention expires.',
         deleteAllData: 'Delete All My Data',
-        step1Title: '1. Upload or Try a Sample CV',
+        step1Title: '1. Start with Your CV — or Describe Your Skills', step1Sub: 'Upload a file, try a sample, or explain your skills, frameworks & experience directly.', modeUpload: '📄 Upload CV', modeDescribe: '✨ No CV? Describe Skills',
         uploadPrompt: 'Drop or Click to Upload CV',
         uploadHint: 'Max 5 MB · Supports PDF, DOCX, TXT',
         trySample: 'Try an instant sample CV (no upload needed):',
@@ -947,7 +892,7 @@
         signIn: 'سائن ان',
         privacyNotice: 'رازداری: آپ کا سی وی تجزیے کے لیے LLM کو بھیجا جاتا ہے اور مقررہ وقت کے بعد خودکار حذف ہو جاتا ہے۔',
         deleteAllData: 'میرا تمام ڈیٹا حذف کریں',
-        step1Title: '1. سی وی اپ لوڈ کریں یا نمونہ آزمائیں',
+        step1Title: '1. سی وی اپ لوڈ کریں یا اپنی مہارتیں لکھیں', step1Sub: 'سی وی اپ لوڈ کریں یا بغیر سی وی کے اپنی مہارتیں، فریم ورکس اور تجربہ بتائیں۔', modeUpload: '📄 سی وی اپ لوڈ', modeDescribe: '✨ سی وی نہیں؟ مہارتیں لکھیں',
         uploadPrompt: 'سی وی اپ لوڈ کرنے کے لیے کلک کریں',
         uploadHint: 'زیادہ سے زیادہ 5 MB · PDF, DOCX, TXT',
         trySample: 'بغیر اپ لوڈ کے نمونہ سی وی آزمائیں:',
@@ -964,7 +909,7 @@
 
     function jobApp() {
       return {
-        lang: 'en', activeTab: 'search', error: '', notice: '',
+        lang: 'en', activeTab: 'search', inputMode: 'upload', generatedFromForm: false, error: '', notice: '',
         kanbanColumns: [
           { id: 'saved', label: 'Saved' },
           { id: 'applied', label: 'Applied' },
@@ -985,7 +930,7 @@
         detailModal: false, modalTab: 'overview', modalLoading: false, activeItem: null,
         tailoredDraft: null, draftData: null, draftTo: '', draftOpts: { tone: 'professional', length: 'medium', language: 'en' },
         interviewQuestions: [],
-        builderModal: false, builder: { full_name: '', field: '', email: '', location: '', headline: '', education: '', experience: '', projects: '', skills: '' },
+        builderModal: false, builder: { full_name: '', field: '', email: '', location: '', experience_level: 'entry', years_experience: 0, target_roles: '', headline: '', education: '', experience: '', projects: '', skills: '', frameworks: '' },
 
         t(key) { return (I18N[this.lang] && I18N[this.lang][key]) || I18N.en[key] || key; },
         toggleLang() { this.lang = this.lang === 'en' ? 'ur' : 'en'; },
@@ -1010,7 +955,7 @@
 
         async analyzeUploadedCV() {
           if (!this.file) return;
-          this.analyzing = true; this.error = '';
+          this.generatedFromForm = false; this.analyzing = true; this.error = '';
           const fd = new FormData(); fd.append('resume', this.file);
           try {
             const res = await fetch('/api/analyze-cv', { method: 'POST', body: fd });
@@ -1021,7 +966,7 @@
         },
 
         async analyzeSampleCV(sampleId) {
-          this.analyzing = true; this.error = ''; this.file = null;
+          this.generatedFromForm = false; this.analyzing = true; this.error = ''; this.file = null;
           const fd = new FormData(); fd.append('sample_id', sampleId);
           try {
             const res = await fetch('/api/analyze-cv', { method: 'POST', body: fd });
@@ -1040,8 +985,9 @@
             });
             const d = await res.json();
             if (!res.ok) throw new Error(d.detail || 'CV builder failed');
+            this.generatedFromForm = true;
             this._applyProfile(d);
-            this.notice = 'CV built and analyzed! Review your profile and click Search Jobs.';
+            this.notice = 'Your skills & experience are ready as a CV! Review below or download your generated CV.';
           } catch (e) { this.error = e.message; } finally { this.analyzing = false; }
         },
 
@@ -1225,5 +1171,4 @@
     }
   </script>
 </body>
-
 </html>
