@@ -71,7 +71,7 @@ class StartSearchRequest(BaseModel):
     profile: CandidateProfile
     sources: list[str] = Field(
         default_factory=lambda: [
-            "linkedin", "remoteok", "remotive", "himalayas",
+            "linkedin", "indeed", "remoteok", "remotive", "himalayas",
             "arbeitnow", "greenhouse", "lever", "ashby", "rozee",
         ]
     )
