@@ -1,642 +1,1229 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" x-data="jobApp()" x-init="init()" :dir="lang === 'ur' ? 'rtl' : 'ltr'" :lang="lang">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JobHunt AI — High-Precision Job Matcher</title>
+  <title>JobHunt AI — Career Workspace</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
+    :root {
+      --bg-beige: #F5F2EB;
+      --bg-card: #FFFDF9;
+      --bg-subtle: #EDE8DC;
+      --border-warm: #E2DAC8;
+      --olive-dark: #3B4A1E;
+      --olive-main: #556B2F;
+      --olive-hover: #465926;
+      --olive-soft: #EBF0E1;
+      --olive-border: #C8D4B2;
+      --ink-main: #23281D;
+      --ink-muted: #616758;
+    }
+
     body {
-      background: #141210;
-      color: #F5F5F4;
+      background: var(--bg-beige);
+      color: var(--ink-main);
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
+
     .surface {
-      background: #1C1917;
-      border: 1px solid #2E2925;
+      background: var(--bg-card);
+      border: 1px solid var(--border-warm);
+      box-shadow: 0 1px 3px rgba(59, 74, 30, 0.04);
     }
+
     .job-card {
-      background: #1A1715;
-      border: 1px solid #2E2925;
-      transition: border-color 0.15s ease, transform 0.15s ease;
+      background: var(--bg-card);
+      border: 1px solid var(--border-warm);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
     }
+
     .job-card:hover {
-      border-color: rgba(245, 158, 11, 0.5);
+      border-color: var(--olive-main);
+      box-shadow: 0 6px 18px rgba(85, 107, 47, 0.08);
     }
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-thumb { background: #44403C; border-radius: 999px; }
+
+    .btn-olive {
+      background: var(--olive-main);
+      color: #FFFDF9;
+    }
+
+    .btn-olive:hover {
+      background: var(--olive-hover);
+    }
+
+    .btn-olive:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .pill-olive {
+      background: var(--olive-soft);
+      color: var(--olive-dark);
+      border: 1px solid var(--olive-border);
+    }
+
+    .kanban-col {
+      background: #EFECE3;
+      border: 1px solid var(--border-warm);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--olive-main);
+      outline-offset: 2px;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #CFC7B4;
+      border-radius: 999px;
+    }
   </style>
 </head>
-<body class="min-h-screen" x-data="agentApp()" x-init="init()">
 
-  <!-- Simple, Clean Top Bar -->
-  <header class="sticky top-0 z-30 border-b border-stone-800 bg-[#141210]/95 backdrop-blur-md">
-    <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center font-extrabold text-stone-950 text-sm shadow">
-          JH
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+  <a href="#main-content"
+    class="sr-only focus:not-sr-only focus:p-3 focus:bg-[#556B2F] focus:text-white font-semibold">Skip to main
+    content</a>
+
+  <!-- Huntr-Inspired Left Navigation Rail -->
+  <aside
+    class="lg:w-64 lg:min-h-screen bg-[#EFECE3] border-b lg:border-b-0 lg:border-e border-[#E2DAC8] flex flex-col justify-between shrink-0">
+    <div class="p-4 space-y-6">
+      <!-- Brand -->
+      <div class="flex items-center justify-between lg:justify-start gap-3">
+        <div class="flex items-center gap-2.5">
+          <div
+            class="w-9 h-9 rounded-xl bg-[#556B2F] text-[#FFFDF9] flex items-center justify-center font-extrabold text-sm shadow-sm"
+            aria-hidden="true">JH</div>
+          <div>
+            <h1 class="text-base font-extrabold text-[#23281D] leading-tight" x-text="t('appTitle')"></h1>
+            <p class="text-[11px] text-[#616758]" x-text="t('appSubtitle')"></p>
+          </div>
         </div>
-        <div>
-          <h1 class="text-lg font-bold text-stone-100 leading-tight">JobHunt AI</h1>
-          <p class="text-xs text-stone-400">High-Precision Job Matching & Direct Apply</p>
-        </div>
+        <button @click="toggleLang()"
+          class="lg:hidden px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8] text-xs font-semibold text-[#3B4A1E]">
+          <span x-text="lang === 'en' ? 'اردو' : 'EN'"></span>
+        </button>
       </div>
 
-      <div class="flex items-center gap-3">
-        <button @click="smtpModal = true"
-                class="px-4 py-2 rounded-xl border text-xs font-semibold transition flex items-center gap-2"
-                :class="smtpConfigured ? 'bg-amber-500/15 border-amber-500/40 text-amber-200' : 'bg-stone-900 border-stone-700 text-stone-200 hover:border-amber-500/60'">
-          <span>✉</span>
-          <span x-text="smtpConfigured ? 'Email Connected' : 'Connect Email'"></span>
+      <!-- Workspace Navigation -->
+      <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0" aria-label="Workspace navigation">
+        <button @click="activeTab = 'search'"
+          :class="activeTab === 'search' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
+          class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
+          <span class="flex items-center gap-2"><span>🔍</span><span x-text="t('tabSearch')"></span></span>
+          <span x-show="primaryJobs.length > 0" class="px-1.5 py-0.5 rounded-md text-[10px] font-bold"
+            :class="activeTab === 'search' ? 'bg-white/20 text-white' : 'bg-[#E2DAC8] text-[#3B4A1E]'"
+            x-text="primaryJobs.length"></span>
         </button>
 
-        <a x-show="runId && jobs.length > 0" :href="'/api/export/' + runId"
-           class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-bold text-stone-950 transition">
-          ⬇ Export CSV
+        <button @click="activeTab = 'tracker'; loadTracker()"
+          :class="activeTab === 'tracker' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
+          class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
+          <span class="flex items-center gap-2"><span>📋</span><span x-text="t('tabTracker')"></span></span>
+          <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold"
+            :class="activeTab === 'tracker' ? 'bg-white/20 text-white' : 'bg-[#E2DAC8] text-[#3B4A1E]'"
+            x-text="trackerItems.length"></span>
+        </button>
+
+        <button @click="activeTab = 'skills'; loadSkillGap()"
+          :class="activeTab === 'skills' ? 'bg-[#556B2F] text-[#FFFDF9] font-semibold shadow-sm' : 'text-[#3B4A1E] hover:bg-[#E6E1D3]'"
+          class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs transition shrink-0">
+          <span class="flex items-center gap-2"><span>🌱</span><span x-text="t('tabSkills')"></span></span>
+        </button>
+
+        <button @click="builderModal = true"
+          class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs text-[#3B4A1E] hover:bg-[#E6E1D3] transition shrink-0">
+          <span>📝</span><span x-text="t('cvBuilderNav')"></span>
+        </button>
+      </nav>
+
+      <!-- Quick Stats Summary (Desktop Sidebar) -->
+      <div class="hidden lg:block p-3.5 rounded-xl bg-[#FFFDF9] border border-[#E2DAC8] space-y-2.5 text-xs">
+        <div class="font-bold uppercase tracking-wider text-[10px] text-[#616758]">Workspace Pulse</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="p-2 rounded-lg bg-[#F5F2EB]">
+            <div class="text-lg font-extrabold text-[#3B4A1E]" x-text="primaryJobs.length"></div>
+            <div class="text-[10px] text-[#616758]">Top Matches</div>
+          </div>
+          <div class="p-2 rounded-lg bg-[#EBF0E1]">
+            <div class="text-lg font-extrabold text-[#3B4A1E]"
+              x-text="trackerItems.filter(x => x.status === 'applied' || x.status === 'interview').length"></div>
+            <div class="text-[10px] text-[#556B2F]">Active Apps</div>
+          </div>
+        </div>
+        <a x-show="runId && (primaryJobs.length + otherJobs.length) > 0" :href="'/api/export/' + runId"
+          class="block text-center w-full py-2 rounded-lg border border-[#C8D4B2] bg-[#EBF0E1] hover:bg-[#DFE8CE] text-[#3B4A1E] font-semibold transition">
+          ⬇ Export Results CSV
         </a>
       </div>
     </div>
-  </header>
 
-  <main class="max-w-7xl mx-auto px-6 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-
-    <!-- Left Sidebar: Simple Controls -->
-    <aside class="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
-      <div class="surface rounded-2xl p-6 space-y-6">
-        <!-- 1. CV Upload -->
-        <div>
-          <label class="block text-xs font-bold uppercase tracking-wider text-stone-400 mb-2.5">1. Your Resume / CV</label>
-          <label class="block border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition"
-                 :class="file ? 'border-amber-500/60 bg-amber-500/5' : 'border-stone-700 hover:border-amber-500/60 bg-stone-900/60'">
-            <input type="file" accept=".pdf,.docx,.txt" class="hidden" @change="file = $event.target.files[0]" />
-            <div class="text-sm font-semibold text-stone-100" x-text="file ? '📄 ' + file.name : 'Click to Upload CV'"></div>
-            <div class="text-xs text-stone-400 mt-1" x-text="file ? 'Click to replace file' : 'PDF, DOCX, or TXT'"></div>
-          </label>
-        </div>
-
-        <!-- 2. Portals -->
-        <div>
-          <div class="flex items-center justify-between mb-2.5">
-            <label class="text-xs font-bold uppercase tracking-wider text-stone-400">2. Job Portals</label>
-            <span class="text-xs text-amber-400 font-medium" x-text="selectedPortals.length + ' selected'"></span>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <template x-for="p in availablePortals" :key="p.id">
-              <label class="flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer transition"
-                     :class="selectedPortals.includes(p.id) ? 'bg-amber-500/15 border-amber-500/40 text-amber-100' : 'bg-stone-900/60 border-stone-800 text-stone-400 hover:border-stone-700'">
-                <input type="checkbox" :value="p.id" x-model="selectedPortals" class="accent-amber-500 w-3.5 h-3.5" />
-                <span x-text="p.label"></span>
-              </label>
-            </template>
-          </div>
-        </div>
-
-        <!-- 3. Precision & Filters -->
-        <div class="space-y-4">
-          <div>
-            <div class="flex justify-between text-xs mb-1.5">
-              <span class="text-stone-300 font-medium">Minimum Match Strictness</span>
-              <span class="text-amber-400 font-bold" x-text="minMatch + '%+'"></span>
-            </div>
-            <input type="range" min="50" max="85" step="5" x-model="minMatch" class="w-full accent-amber-500" />
-            <div class="flex justify-between text-[11px] text-stone-500 mt-0.5">
-              <span>50% (More)</span>
-              <span>65% (Balanced)</span>
-              <span>85% (Exact)</span>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs text-stone-400 mb-1">Location</label>
-              <input type="text" x-model="location" placeholder="Auto from CV"
-                     class="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500" />
-            </div>
-            <div>
-              <label class="block text-xs text-stone-400 mb-1">Work Mode</label>
-              <select x-model="workType" class="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100">
-                <option value="">Any</option>
-                <option value="remote">Remote</option>
-                <option value="hybrid">Hybrid</option>
-                <option value="onsite">On-site</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs text-stone-400 mb-1">Posted</label>
-              <select x-model="datePosted" class="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100">
-                <option value="24h">Past 24h</option>
-                <option value="week">Past Week</option>
-                <option value="month">Past Month</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs text-stone-400 mb-1">Scan / Portal</label>
-              <input type="number" min="5" max="30" x-model="limit"
-                     class="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100" />
-            </div>
-          </div>
-        </div>
-
-        <button @click="startAgent()" :disabled="running || !file || selectedPortals.length === 0"
-                class="w-full py-3.5 rounded-xl font-bold text-sm text-stone-950 bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-40 transition shadow-lg shadow-amber-950/40">
-          <span x-show="!running">Find Best Matching Jobs</span>
-          <span x-show="running">Hunting & Filtering...</span>
+    <!-- Bottom Account & Language Bar -->
+    <div class="p-4 border-t border-[#E2DAC8] space-y-2 text-xs">
+      <div class="flex items-center gap-2">
+        <button @click="authModal = true"
+          class="flex-1 px-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#E2DAC8] hover:border-[#556B2F] text-[#23281D] font-medium truncate text-start">
+          👤 <span x-text="user ? user.email : t('signIn')"></span>
         </button>
+        <button @click="toggleLang()"
+          class="hidden lg:inline-flex px-3 py-2 rounded-xl bg-[#FFFDF9] border border-[#E2DAC8] hover:border-[#556B2F] font-semibold text-[#3B4A1E]">
+          <span x-text="lang === 'en' ? 'اردو' : 'EN'"></span>
+        </button>
+      </div>
+      <button @click="deleteAllData()" class="w-full text-start px-2 py-1 text-[11px] text-[#8C3B2B] hover:underline"
+        x-text="t('deleteAllData')"></button>
+    </div>
+  </aside>
 
-        <div x-show="error" class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs" x-text="error"></div>
+  <!-- Main Workspace Area -->
+  <div class="flex-1 flex flex-col min-w-0">
 
-        <!-- Clean 1-line Status + Collapsible Log -->
-        <div x-show="logs.length > 0" class="pt-3 border-t border-stone-800 space-y-2">
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="text-stone-300 truncate" x-text="logs[logs.length - 1].text"></span>
-            <button @click="showLogs = !showLogs" type="button" class="text-amber-400 hover:underline shrink-0 font-medium">
-              <span x-text="showLogs ? 'Hide' : 'Log'"></span>
-            </button>
+    <!-- Subtle Top Privacy & Context Strip -->
+    <div
+      class="bg-[#FFFDF9] border-b border-[#E2DAC8] px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#616758]">
+      <span x-text="t('privacyNotice')"></span>
+      <span x-show="tokenUsage?.total_tokens"
+        class="font-mono text-[11px] px-2 py-0.5 rounded bg-[#F5F2EB] border border-[#E2DAC8] text-[#3B4A1E]"
+        x-text="'Tokens: ' + tokenUsage.total_tokens + ' (~$' + (tokenUsage.estimated_cost_usd || 0) + ')'"></span>
+    </div>
+
+    <main id="main-content" class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+      <!-- Alerts -->
+      <div x-show="error" role="alert"
+        class="p-3.5 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-sm flex justify-between items-center">
+        <span x-text="error"></span>
+        <button @click="error = ''" class="font-bold px-2">&times;</button>
+      </div>
+      <div x-show="notice" role="status"
+        class="p-3.5 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] text-sm flex justify-between items-center">
+        <span x-text="notice"></span>
+        <button @click="notice = ''" class="font-bold px-2">&times;</button>
+      </div>
+
+      <!-- ===================== TAB 1: JOB SEARCH & CV WORKSPACE ===================== -->
+      <div x-show="activeTab === 'search'" class="space-y-6">
+
+        <!-- Step 1: CV Upload & Sample Picker -->
+        <section class="surface rounded-2xl p-5 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-[#23281D]" x-text="t('step1Title')"></h2>
+              <p class="text-xs text-[#616758]" x-text="t('uploadHint')"></p>
+            </div>
+            <div x-show="analyzing" class="text-xs font-semibold text-[#556B2F]">⏳ Analyzing CV & health check...</div>
           </div>
-          <div x-show="showLogs" class="max-h-48 overflow-y-auto space-y-1.5 text-[11px] font-mono bg-stone-950/70 p-3 rounded-xl border border-stone-800">
-            <template x-for="(log, idx) in logs" :key="idx">
-              <div class="text-stone-400 break-words">
-                <span class="text-amber-400 uppercase font-bold" x-text="log.type.replace('_', ' ') + ': '"></span>
-                <span x-text="log.text"></span>
+
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+            <label
+              class="md:col-span-6 block border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition"
+              :class="file ? 'border-[#556B2F] bg-[#EBF0E1]/60' : 'border-[#D5CCB6] hover:border-[#556B2F] bg-[#F5F2EB]/60'">
+              <input type="file" accept=".pdf,.docx,.txt" class="hidden"
+                @change="file = $event.target.files[0]; analyzeUploadedCV()" />
+              <div class="text-sm font-semibold text-[#23281D]" x-text="file ? '📄 ' + file.name : t('uploadPrompt')">
+              </div>
+              <div class="text-xs text-[#616758] mt-1">PDF, DOCX, or TXT · Scanned PDFs detected automatically</div>
+            </label>
+
+            <div class="md:col-span-6 space-y-2.5">
+              <div class="text-xs font-semibold text-[#616758]" x-text="t('trySample')"></div>
+              <div class="flex flex-wrap gap-2">
+                <template x-for="s in config.sample_cvs" :key="s.id">
+                  <button type="button" @click="analyzeSampleCV(s.id)" :disabled="analyzing"
+                    class="px-3 py-1.5 rounded-lg bg-[#F5F2EB] hover:bg-[#EBF0E1] border border-[#E2DAC8] hover:border-[#556B2F] text-xs font-medium text-[#23281D] transition"
+                    x-text="s.label"></button>
+                </template>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Step 2: Editable Profile + CV Health Side-by-Side -->
+        <div x-show="profile" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+          <!-- Editable Search Profile -->
+          <section class="lg:col-span-7 surface rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-[#EFECE3] pb-3">
+              <div>
+                <h2 class="text-sm font-bold text-[#23281D]" x-text="t('step2Title')"></h2>
+                <p class="text-[11px] text-[#616758]" x-text="t('editableHint')"></p>
+              </div>
+              <span class="pill-olive px-2.5 py-0.5 rounded-full text-[11px] font-semibold capitalize"
+                x-text="profile?.field || 'General'"></span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Field / Industry</label>
+                <input type="text" x-model="profile.field"
+                  class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Experience Level</label>
+                <select x-model="profile.experience_level"
+                  class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]">
+                  <option value="internship">Internship</option>
+                  <option value="entry">Entry / Fresh</option>
+                  <option value="associate">Associate</option>
+                  <option value="mid">Mid-Level</option>
+                  <option value="senior">Senior</option>
+                  <option value="director">Director / Manager</option>
+                  <option value="executive">Executive</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Search Queries (comma-separated)</label>
+                <input type="text" x-model="queriesInput"
+                  class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+              <div>
+                <label class="block text-[#616758] font-medium mb-1">Target Locations (include Remote)</label>
+                <input type="text" x-model="locationsInput"
+                  class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+              </div>
+            </div>
+
+            <div class="text-xs">
+              <label class="block text-[#616758] font-medium mb-1">Skills</label>
+              <textarea rows="2" x-model="skillsInput"
+                class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]"></textarea>
+            </div>
+
+            <!-- Sources -->
+            <div class="space-y-2 text-xs">
+              <label class="block text-[#616758] font-medium">Job Sources</label>
+              <div class="flex flex-wrap gap-1.5">
+                <template x-for="src in config.sources" :key="src.id">
+                  <label
+                    class="px-2.5 py-1 rounded-full border text-xs font-medium cursor-pointer transition select-none"
+                    :class="selectedSources.includes(src.id) ? 'bg-[#EBF0E1] border-[#556B2F] text-[#3B4A1E]' : 'bg-[#F5F2EB] border-[#E2DAC8] text-[#616758]'">
+                    <input type="checkbox" :value="src.id" x-model="selectedSources" class="hidden" />
+                    <span x-text="src.label"></span>
+                  </label>
+                </template>
+              </div>
+
+              <details class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
+                <summary class="cursor-pointer font-semibold text-[#3B4A1E]">+ Add Custom Company Boards (Greenhouse /
+                  Lever / Ashby)</summary>
+                <div class="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input type="text" x-model="customBoards.greenhouse" placeholder="Greenhouse: stripe, gitlab"
+                    class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
+                  <input type="text" x-model="customBoards.lever" placeholder="Lever: netflix, spotify"
+                    class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
+                  <input type="text" x-model="customBoards.ashby" placeholder="Ashby: linear, notion"
+                    class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]" />
+                </div>
+              </details>
+            </div>
+
+            <!-- Search Filters & Launch -->
+            <div class="grid grid-cols-3 gap-2.5 text-xs">
+              <div>
+                <label class="block text-[#616758] mb-1">Work Mode</label>
+                <select x-model="workType" class="w-full px-2.5 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
+                  <option value="">Any</option>
+                  <option value="remote">Remote</option>
+                  <option value="hybrid">Hybrid</option>
+                  <option value="onsite">On-site</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[#616758] mb-1">Posted</label>
+                <select x-model="datePosted" class="w-full px-2.5 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
+                  <option value="24h">24h</option>
+                  <option value="week">Past Week</option>
+                  <option value="month">Past Month</option>
+                  <option value="any">Any</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[#616758] mb-1">Min Match %</label>
+                <input type="number" min="0" max="95" step="5" x-model="minMatch"
+                  class="w-full px-2.5 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 pt-1">
+              <button @click="startSearch()" :disabled="searching || selectedSources.length === 0"
+                class="btn-olive flex-1 py-3 rounded-xl font-bold text-sm transition shadow-sm">
+                <span x-show="!searching" x-text="t('startSearch')"></span>
+                <span x-show="searching" x-text="t('searching')"></span>
+              </button>
+              <button x-show="searching" @click="cancelSearch()" type="button"
+                class="px-4 py-3 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-xs font-bold">
+                Cancel
+              </button>
+            </div>
+            <div x-show="statusText" class="text-xs font-medium text-[#556B2F]" x-text="statusText"></div>
+          </section>
+
+          <!-- CV Health Check Panel -->
+          <section x-show="health" class="lg:col-span-5 surface rounded-2xl p-5 space-y-3.5">
+            <div class="flex items-center justify-between border-b border-[#EFECE3] pb-3">
+              <div>
+                <h2 class="text-sm font-bold text-[#23281D]" x-text="t('cvHealthTitle')"></h2>
+                <p class="text-[11px] text-[#616758]">Honest review of your current CV</p>
+              </div>
+              <div
+                class="px-3 py-1 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] font-extrabold text-base"
+                x-text="(health?.overall_score || 0) + '/100'"></div>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              <template x-for="st in (health?.strengths || [])" :key="st">
+                <span class="px-2.5 py-1 rounded-lg bg-[#EBF0E1] text-[#3B4A1E] text-xs font-medium"
+                  x-text="'✓ ' + st"></span>
+              </template>
+            </div>
+
+            <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
+              <template x-for="(iss, idx) in (health?.issues || [])" :key="idx">
+                <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-xs space-y-1">
+                  <div class="font-bold text-[#3B4A1E]" x-text="iss.issue"></div>
+                  <div class="text-[#23281D]"><b>Fix:</b> <span x-text="iss.suggestion"></span></div>
+                  <div class="text-[#616758]" x-text="iss.why_it_matters"></div>
+                </div>
+              </template>
+            </div>
+          </section>
+        </div>
+
+        <!-- Source Status Transparency Strip -->
+        <div x-show="sourceStatuses.length > 0" class="surface rounded-2xl p-4 space-y-2">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-[#616758]">Live Source Status</div>
+          <div class="flex flex-wrap gap-2">
+            <template x-for="s in sourceStatuses" :key="s.source">
+              <div class="px-2.5 py-1 rounded-lg text-xs border font-medium flex items-center gap-1.5" :class="{
+                     'bg-[#EBF0E1] border-[#C8D4B2] text-[#3B4A1E]': s.status === 'success',
+                     'bg-[#F5F2EB] border-[#E2DAC8] text-[#616758]': s.status === 'empty',
+                     'bg-[#FDF6E7] border-[#E8D09B] text-[#7A5710]': s.status === 'blocked' || s.status === 'timeout',
+                     'bg-[#FDF2F0] border-[#E5B4AA] text-[#8C2D19]': s.status === 'error'
+                   }" :title="s.detail">
+                <span class="capitalize font-semibold" x-text="s.source"></span>
+                <span x-text="s.status === 'success' ? '(' + s.jobs_found + ')' : '[' + s.status + ']'"></span>
               </div>
             </template>
           </div>
+          <template x-for="s in sourceStatuses.filter(x => x.widened_suggestion)" :key="'w'+s.source">
+            <div class="text-xs text-[#7A5710] bg-[#FDF6E7] border border-[#E8D09B] p-2.5 rounded-lg"
+              x-text="s.widened_suggestion"></div>
+          </template>
         </div>
-      </div>
-    </aside>
 
-    <!-- Right Workspace: Readable Profile & Focused High-Match Feed -->
-    <section class="lg:col-span-8 space-y-6">
-
-      <!-- Candidate Summary Card -->
-      <div x-show="profile" class="surface rounded-2xl p-6 space-y-4">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <div class="space-y-1.5 max-w-2xl">
-            <div class="flex items-center gap-3 flex-wrap">
-              <h2 class="text-xl font-bold text-stone-100" x-text="profile?.name || 'Candidate'"></h2>
-              <span class="px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 capitalize"
-                    x-text="(profile?.experience_level || '') + ' · ' + (profile?.years_experience || 0) + ' yrs'"></span>
-              <span class="text-xs text-stone-400" x-text="profile?.location || 'Worldwide'"></span>
-            </div>
-            <p class="text-sm text-stone-300 leading-relaxed" x-text="profile?.summary"></p>
+        <!-- Results Filter Bar -->
+        <div x-show="primaryJobs.length > 0 || otherJobs.length > 0"
+          class="surface rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <input type="text" x-model="filterText" placeholder="Filter title or company..."
+              class="px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]" />
+            <select x-model="filterSource"
+              class="px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]">
+              <option value="">All Sources</option>
+              <template x-for="src in config.sources" :key="'f'+src.id">
+                <option :value="src.id" x-text="src.label"></option>
+              </template>
+            </select>
+            <select x-model="sortBy" class="px-3 py-1.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D]">
+              <option value="score">Sort: Highest Match</option>
+              <option value="date">Sort: Most Recent</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-4">
+            <label class="flex items-center gap-1.5 text-[#3B4A1E] cursor-pointer font-medium">
+              <input type="checkbox" x-model="filterVisa" class="accent-[#556B2F]" />
+              <span>Visa Sponsored</span>
+            </label>
+            <label class="flex items-center gap-1.5 text-[#3B4A1E] cursor-pointer font-medium">
+              <input type="checkbox" x-model="filterEmailOnly" class="accent-[#556B2F]" />
+              <span>Direct Email</span>
+            </label>
           </div>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <template x-for="sk in (profile?.skills || []).slice(0, 14)" :key="sk">
-            <span class="px-2.5 py-1 rounded-lg text-xs bg-stone-900 text-stone-300 border border-stone-800" x-text="sk"></span>
+
+        <!-- Top Matches Grid -->
+        <div class="space-y-3">
+          <h2 class="text-base font-extrabold text-[#23281D]">
+            <span x-text="t('topMatches')"></span>
+            <span class="text-[#556B2F]" x-text="'(' + filteredPrimary.length + ')'"></span>
+          </h2>
+
+          <div x-show="!profile && !analyzing" class="surface rounded-2xl p-12 text-center space-y-2">
+            <div class="text-3xl">🌿</div>
+            <div class="text-base font-bold text-[#23281D]" x-text="t('emptyHeading')"></div>
+            <p class="text-sm text-[#616758] max-w-md mx-auto" x-text="t('emptyBody')"></p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <template x-for="item in filteredPrimary" :key="item.job.job_id">
+              <article class="job-card rounded-2xl p-5 flex flex-col justify-between gap-3.5">
+                <div class="space-y-2.5">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="space-y-1">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="pill-olive px-2 py-0.5 rounded-md text-[10px] font-bold uppercase"
+                          x-text="item.job.portal"></span>
+                        <span x-show="item.job.work_type"
+                          class="px-2 py-0.5 rounded-md text-[10px] font-semibold capitalize bg-[#F5F2EB] text-[#616758]"
+                          x-text="item.job.work_type"></span>
+                        <span x-show="item.job.visa_sponsorship === true"
+                          class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#EBF0E1] text-[#3B4A1E]">Visa
+                          Sponsored</span>
+                        <span x-show="item.scoring_method === 'keyword_fallback'"
+                          class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#FDF6E7] text-[#7A5710] border border-[#E8D09B]">Keyword
+                          Estimate</span>
+                      </div>
+                      <a :href="item.job.url || '#'" target="_blank" rel="noopener noreferrer"
+                        class="block text-base font-bold text-[#23281D] hover:text-[#556B2F] leading-snug"
+                        x-text="item.job.title"></a>
+                      <div class="text-xs text-[#616758]">
+                        <span class="font-semibold text-[#23281D]" x-text="item.job.company || 'Company'"></span>
+                        · <span x-text="item.job.location || 'Remote'"></span>
+                        <span x-show="item.job.salary"> · <span class="text-[#3B4A1E] font-semibold"
+                            x-text="item.job.salary"></span></span>
+                      </div>
+                    </div>
+
+                    <div class="shrink-0 px-2.5 py-1.5 rounded-xl bg-[#EBF0E1] border border-[#C8D4B2] text-center">
+                      <div class="text-lg font-extrabold text-[#3B4A1E] leading-none" x-text="item.match_score + '%'">
+                      </div>
+                      <div class="text-[9px] uppercase font-bold text-[#556B2F] mt-0.5"
+                        x-text="item.is_ai_verdict ? 'AI Match' : 'Estimate'"></div>
+                    </div>
+                  </div>
+
+                  <template x-for="warn in (item.job.scam_warnings || [])" :key="warn">
+                    <div class="p-2.5 rounded-xl bg-[#FDF2F0] border border-[#E5B4AA] text-[#8C2D19] text-xs"
+                      x-text="'⚠ ' + warn"></div>
+                  </template>
+
+                  <p class="text-xs text-[#4A5043] leading-relaxed" x-text="item.verdict"></p>
+
+                  <div class="flex flex-wrap gap-1.5">
+                    <template x-for="s in item.matched_skills.slice(0, 5)" :key="'m'+s">
+                      <span class="px-2 py-0.5 rounded-md text-[11px] bg-[#EBF0E1] text-[#3B4A1E] font-medium"
+                        x-text="'✓ ' + s"></span>
+                    </template>
+                    <template x-for="s in item.missing_skills.slice(0, 3)" :key="'x'+s">
+                      <span
+                        class="px-2 py-0.5 rounded-md text-[11px] bg-[#F5F2EB] text-[#616758] border border-[#E2DAC8]"
+                        x-text="'Gap: ' + s"></span>
+                    </template>
+                  </div>
+                </div>
+
+                <div class="pt-3 border-t border-[#EFECE3] flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex gap-1.5">
+                    <button @click="openDetailModal(item)"
+                      class="px-3 py-1.5 rounded-lg bg-[#F5F2EB] hover:bg-[#E6E1D3] border border-[#E2DAC8] text-[#23281D] text-xs font-semibold">
+                      Inspect & Tailor
+                    </button>
+                    <button @click="saveToTracker(item.job, 'saved')"
+                      class="px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] hover:bg-[#EBF0E1] border border-[#E2DAC8] text-[#3B4A1E] text-xs font-medium">
+                      + Board
+                    </button>
+                  </div>
+                  <div class="flex gap-1.5">
+                    <button x-show="item.job.contact_email" @click="openDetailModal(item, 'draft')"
+                      class="btn-olive px-3 py-1.5 rounded-lg text-xs font-semibold">
+                      ✉ Draft
+                    </button>
+                    <a x-show="item.job.url" :href="item.job.url" target="_blank" rel="noopener noreferrer"
+                      class="px-3 py-1.5 rounded-lg bg-[#3B4A1E] hover:bg-[#2E3B17] text-[#FFFDF9] text-xs font-semibold">
+                      Open ↗
+                    </a>
+                  </div>
+                </div>
+              </article>
+            </template>
+          </div>
+        </div>
+
+        <!-- Other Possibilities (< minMatch) -->
+        <details x-show="filteredOther.length > 0" class="surface rounded-2xl p-5">
+          <summary class="cursor-pointer font-bold text-[#3B4A1E] text-sm">
+            Other Possibilities below <span x-text="minMatch + '%'"></span> (<span
+              x-text="filteredOther.length"></span>)
+          </summary>
+          <div class="mt-4 space-y-2.5">
+            <template x-for="item in filteredOther" :key="'o'+item.job.job_id">
+              <div
+                class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <a :href="item.job.url || '#'" target="_blank" rel="noopener noreferrer"
+                    class="font-semibold text-[#23281D] hover:text-[#556B2F] text-sm" x-text="item.job.title"></a>
+                  <div class="text-xs text-[#616758]"
+                    x-text="(item.job.company || 'Company') + ' · ' + (item.job.location || 'Remote') + ' · ' + item.job.portal">
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span
+                    class="px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8] text-[#3B4A1E] text-xs font-bold"
+                    x-text="item.match_score + '%'"></span>
+                  <button @click="openDetailModal(item)"
+                    class="px-3 py-1 rounded-lg bg-[#FFFDF9] hover:bg-[#EBF0E1] border border-[#E2DAC8] text-xs font-medium text-[#23281D]">Details</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </details>
+      </div>
+
+      <!-- ===================== TAB 2: HUNTR-STYLE KANBAN TRACKER ===================== -->
+      <section x-show="activeTab === 'tracker'" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-extrabold text-[#23281D]">Application Board</h2>
+            <p class="text-xs text-[#616758]">Organize your job search across stages, notes, and follow-up dates.</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3.5 items-start">
+          <template x-for="col in kanbanColumns" :key="col.id">
+            <div class="kanban-col rounded-2xl p-3 space-y-3 min-h-[260px]">
+              <div class="flex items-center justify-between px-1">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-[#3B4A1E]" x-text="col.label"></span>
+                <span
+                  class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FFFDF9] border border-[#E2DAC8] text-[#556B2F]"
+                  x-text="trackerItems.filter(a => a.status === col.id).length"></span>
+              </div>
+
+              <div class="space-y-2.5">
+                <template x-for="app in trackerItems.filter(a => a.status === col.id)" :key="app.id">
+                  <div class="surface rounded-xl p-3 space-y-2 text-xs">
+                    <a :href="app.url || '#'" target="_blank"
+                      class="block font-bold text-[#23281D] hover:text-[#556B2F] leading-snug" x-text="app.title"></a>
+                    <div class="text-[11px] text-[#616758]" x-text="(app.company || 'Company') + ' · ' + app.portal">
+                    </div>
+
+                    <select x-model="app.status" @change="updateTracker(app)"
+                      class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]">
+                      <option value="saved">Saved</option>
+                      <option value="applied">Applied</option>
+                      <option value="interview">Interview</option>
+                      <option value="offer">Offer</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+
+                    <input type="date" x-model="app.follow_up_date" @change="updateTracker(app)"
+                      aria-label="Follow-up date"
+                      class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]" />
+
+                    <input type="text" x-model="app.notes" @blur="updateTracker(app)" placeholder="Add note..."
+                      class="w-full px-2 py-1 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] text-[11px] text-[#23281D]" />
+
+                    <div class="text-end">
+                      <button @click="deleteTracker(app.id)"
+                        class="text-[11px] text-[#8C2D19] hover:underline">Remove</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- ===================== TAB 3: SKILL GAP REPORT ===================== -->
+      <section x-show="activeTab === 'skills'" class="surface rounded-2xl p-6 space-y-4">
+        <div>
+          <h2 class="text-lg font-extrabold text-[#23281D]">Skill Gap Report</h2>
+          <p class="text-xs text-[#616758]">Most requested skills missing from your CV across matched roles, with a
+            small portfolio project idea for each.</p>
+        </div>
+        <div x-show="!skillGap || !skillGap.gaps?.length" class="text-sm text-[#616758] py-10 text-center">
+          Run a job search first to see your personalized skill gap roadmap.
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <template x-for="g in (skillGap?.gaps || [])" :key="g.skill">
+            <div class="p-4 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-[#3B4A1E] text-sm" x-text="'#' + g.priority + ' ' + g.skill"></span>
+                <span class="pill-olive text-[11px] px-2 py-0.5 rounded-full font-semibold"
+                  x-text="g.frequency + ' jobs'"></span>
+              </div>
+              <p class="text-xs text-[#23281D]" x-text="g.reason"></p>
+              <p class="text-xs text-[#616758]"><b>Project idea:</b> <span x-text="g.project_idea"></span></p>
+            </div>
+          </template>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================== JOB INSPECTOR & TOOLS MODAL ===================== -->
+  <div x-show="detailModal"
+    class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4"
+    style="display:none;" role="dialog" aria-modal="true">
+    <div class="surface rounded-2xl max-w-3xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between border-b border-[#EFECE3] pb-3">
+        <div>
+          <h3 class="text-lg font-extrabold text-[#23281D]" x-text="activeItem?.job?.title || ''"></h3>
+          <p class="text-xs text-[#616758]"
+            x-text="(activeItem?.job?.company || '') + ' · ' + (activeItem?.job?.location || '')"></p>
+        </div>
+        <button @click="detailModal = false" class="text-[#616758] hover:text-[#23281D] text-2xl leading-none"
+          aria-label="Close">&times;</button>
+      </div>
+
+      <div class="flex flex-wrap gap-2 text-xs border-b border-[#EFECE3] pb-3">
+        <button @click="modalTab = 'overview'"
+          :class="modalTab === 'overview' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'"
+          class="px-3 py-1.5 rounded-lg">Score & Evidence</button>
+        <button @click="modalTab = 'tailor'; loadTailoredCV()"
+          :class="modalTab === 'tailor' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'"
+          class="px-3 py-1.5 rounded-lg">Tailored CV</button>
+        <button @click="modalTab = 'draft'; loadDraft()"
+          :class="modalTab === 'draft' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'"
+          class="px-3 py-1.5 rounded-lg">Cover Letter & Email</button>
+        <button @click="modalTab = 'interview'; loadInterviewQuestions()"
+          :class="modalTab === 'interview' ? 'btn-olive font-bold' : 'bg-[#F5F2EB] text-[#3B4A1E]'"
+          class="px-3 py-1.5 rounded-lg">Interview Practice</button>
+      </div>
+
+      <!-- Sub-tab 1: Overview -->
+      <div x-show="modalTab === 'overview'" class="space-y-4 text-xs">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-center">
+            <div class="text-[#616758]">Skills (45%)</div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]"
+              x-text="(activeItem?.breakdown?.skills_score || 0) + '%'"></div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-center">
+            <div class="text-[#616758]">Experience (25%)</div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]"
+              x-text="(activeItem?.breakdown?.experience_score || 0) + '%'"></div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-center">
+            <div class="text-[#616758]">Level (15%)</div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]" x-text="(activeItem?.breakdown?.level_score || 0) + '%'">
+            </div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-center">
+            <div class="text-[#616758]">Location (15%)</div>
+            <div class="text-lg font-extrabold text-[#3B4A1E]"
+              x-text="(activeItem?.breakdown?.location_score || 0) + '%'"></div>
+          </div>
+        </div>
+
+        <div x-show="(activeItem?.evidence || []).length > 0" class="space-y-1.5">
+          <div class="font-bold text-[#23281D]">Verified Job Description Quotes</div>
+          <template x-for="ev in (activeItem?.evidence || [])" :key="ev.skill + ev.quote">
+            <div class="p-2.5 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8] flex items-center justify-between gap-2">
+              <span><b class="text-[#3B4A1E]" x-text="ev.skill"></b> (<span x-text="ev.status"></span>): "<span
+                  x-text="ev.quote"></span>"</span>
+              <span class="shrink-0 px-2 py-0.5 rounded text-[10px] font-bold"
+                :class="ev.verified ? 'bg-[#EBF0E1] text-[#3B4A1E]' : 'bg-[#EFECE3] text-[#616758]'"
+                x-text="ev.verified ? 'Verified' : 'Unverified'"></span>
+            </div>
+          </template>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
+            <div class="font-bold text-[#3B4A1E] mb-1.5">CV Tweaks for This Role</div>
+            <ul class="list-disc pl-4 space-y-1 text-[#23281D]">
+              <template x-for="tw in (activeItem?.resume_tweaks || [])" :key="tw">
+                <li x-text="tw"></li>
+              </template>
+            </ul>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
+            <div class="font-bold text-[#3B4A1E] mb-1.5">Interview Focus Topics</div>
+            <ul class="list-disc pl-4 space-y-1 text-[#23281D]">
+              <template x-for="inf in (activeItem?.interview_focus || [])" :key="inf">
+                <li x-text="inf"></li>
+              </template>
+            </ul>
+          </div>
+        </div>
+
+        <div x-show="activeItem?.job?.description"
+          class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] max-h-48 overflow-y-auto text-[#4A5043] whitespace-pre-line"
+          x-text="activeItem?.job?.description"></div>
+      </div>
+
+      <!-- Sub-tab 2: Tailored CV -->
+      <div x-show="modalTab === 'tailor'" class="space-y-3 text-xs">
+        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Generating honest before/after
+          CV draft...</div>
+        <div x-show="!modalLoading && tailoredDraft" class="space-y-3">
+          <div class="p-2.5 rounded-lg bg-[#EBF0E1] border border-[#C8D4B2] text-[#3B4A1E] font-medium"
+            x-text="tailoredDraft?.note"></div>
+          <template x-for="ch in (tailoredDraft?.changes || [])" :key="ch.section + ch.before">
+            <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] space-y-2">
+              <div class="font-bold text-[#3B4A1E]" x-text="ch.section"></div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="p-2.5 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"><b class="text-[#616758]">Before:</b>
+                  <span x-text="ch.before"></span></div>
+                <div class="p-2.5 rounded-lg bg-[#EBF0E1] border border-[#C8D4B2]"><b class="text-[#3B4A1E]">After:</b>
+                  <span x-text="ch.after"></span></div>
+              </div>
+              <div class="text-[#616758]" x-text="'Why: ' + ch.reason"></div>
+            </div>
           </template>
         </div>
       </div>
 
-      <!-- Focused Results Header -->
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 class="text-lg font-bold text-stone-100">
-            Top Matching Jobs <span class="text-amber-400 font-semibold text-base" x-text="'(' + filteredJobs.length + ')'"></span>
-          </h2>
-          <p class="text-xs text-stone-400 mt-0.5">Showing only high-similarity roles tailored to your CV — no unrelated noise.</p>
+      <!-- Sub-tab 3: Cover Letter & Email -->
+      <div x-show="modalTab === 'draft'" class="space-y-3 text-xs">
+        <div class="flex flex-wrap gap-2 items-center">
+          <select x-model="draftOpts.tone" class="px-2.5 py-1.5 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]">
+            <option value="professional">Professional</option>
+            <option value="formal">Formal</option>
+            <option value="friendly">Friendly</option>
+            <option value="concise">Concise</option>
+          </select>
+          <select x-model="draftOpts.length" class="px-2.5 py-1.5 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]">
+            <option value="short">Short</option>
+            <option value="medium">Medium</option>
+            <option value="detailed">Detailed</option>
+          </select>
+          <select x-model="draftOpts.language" class="px-2.5 py-1.5 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]">
+            <option value="en">English</option>
+            <option value="ur">Urdu (اردو)</option>
+          </select>
+          <button @click="loadDraft()" class="btn-olive px-3 py-1.5 rounded-lg font-semibold">Regenerate</button>
         </div>
 
-        <div class="flex items-center gap-3 text-xs" x-show="jobs.length > 0">
-          <input type="text" x-model="searchFilter" placeholder="Search results..."
-                 class="px-3.5 py-2 rounded-xl bg-stone-900 border border-stone-800 text-xs text-stone-100 focus:outline-none focus:border-amber-500" />
-          <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-stone-900 border border-stone-800 text-stone-200 cursor-pointer">
-            <input type="checkbox" x-model="onlyWithEmail" class="accent-amber-500" />
-            <span>Direct Email Only</span>
-          </label>
-        </div>
-      </div>
+        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Drafting email and cover
+          letter...</div>
+        <div x-show="!modalLoading && draftData" class="space-y-3">
+          <input type="email" x-model="draftTo" placeholder="Hiring email (e.g. hr@company.com)"
+            class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
+          <input type="text" x-model="draftData.subject"
+            class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]" />
+          <textarea rows="7" x-model="draftData.email_body"
+            class="w-full px-3 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
 
-      <!-- Empty State -->
-      <div x-show="jobs.length === 0 && !running" class="surface rounded-2xl p-16 text-center space-y-2">
-        <div class="text-3xl">🎯</div>
-        <div class="text-base font-semibold text-stone-200">Ready to find your best matches</div>
-        <p class="text-sm text-stone-400 max-w-md mx-auto">Upload your CV on the left and click <b>Find Best Matching Jobs</b>. Only the highest-similarity roles will appear here.</p>
-      </div>
-
-      <!-- Readable Job Cards -->
-      <div class="space-y-4">
-        <template x-for="item in filteredJobs" :key="item.job.job_id">
-          <article class="job-card rounded-2xl p-6 space-y-4">
-            <!-- Top Row: Title, Meta, Match % -->
-            <div class="flex items-start justify-between gap-4">
-              <div class="space-y-1.5">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="px-2.5 py-0.5 rounded-md text-[11px] font-bold uppercase bg-amber-500/15 text-amber-300 border border-amber-500/25"
-                        x-text="item.job.portal"></span>
-                  <span x-show="item.job.work_type" class="px-2.5 py-0.5 rounded-md text-[11px] font-medium capitalize bg-stone-800 text-stone-300"
-                        x-text="item.job.work_type"></span>
-                  <span x-show="appliedIds.includes(item.job.job_id)"
-                        class="px-2.5 py-0.5 rounded-md text-[11px] font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">✓ Applied</span>
-                </div>
-
-                <a :href="item.job.url" target="_blank"
-                   class="block text-lg font-bold text-stone-100 hover:text-amber-400 transition leading-snug"
-                   x-text="item.job.title"></a>
-
-                <div class="text-sm text-stone-400 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span class="text-stone-200 font-medium" x-text="item.job.company || 'Company'"></span>
-                  <span>·</span>
-                  <span x-text="item.job.location || 'Remote'"></span>
-                  <span x-show="item.job.seniority">· <span x-text="item.job.seniority"></span></span>
-                  <span x-show="item.job.posted_date">· <span x-text="item.job.posted_date"></span></span>
-                </div>
-              </div>
-
-              <!-- Match Score Badge -->
-              <div class="shrink-0 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-center">
-                <div class="text-2xl font-extrabold text-amber-400 leading-none" x-text="item.match_score + '%'"></div>
-                <div class="text-[10px] uppercase tracking-wider text-amber-200/80 font-semibold mt-1">Match</div>
-              </div>
-            </div>
-
-            <!-- Direct Email Pill (only if available) -->
-            <div x-show="item.job.contact_email" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs font-mono">
-              <span>✉</span>
-              <span x-text="item.job.contact_email"></span>
-            </div>
-
-            <!-- AI Verdict -->
-            <p class="text-sm text-stone-300 leading-relaxed" x-text="item.ai_verdict"></p>
-
-            <!-- Skills Breakdown -->
-            <div class="flex flex-wrap gap-2">
-              <template x-for="s in item.matched_skills" :key="'m'+s">
-                <span class="px-2.5 py-1 rounded-lg text-xs bg-emerald-500/10 text-emerald-300 border border-emerald-500/20" x-text="'✓ ' + s"></span>
-              </template>
-              <template x-for="s in item.missing_skills" :key="'x'+s">
-                <span class="px-2.5 py-1 rounded-lg text-xs bg-stone-800/90 text-stone-400 border border-stone-700" x-text="'Gap: ' + s"></span>
-              </template>
-            </div>
-
-            <!-- Expandable Full Job Description -->
-            <div x-show="expandedId === item.job.job_id && item.job.description"
-                 class="p-4 rounded-xl bg-stone-950/70 border border-stone-800 text-xs text-stone-300 leading-relaxed max-h-60 overflow-y-auto whitespace-pre-line"
-                 x-text="item.job.description"></div>
-
-            <!-- Clean Action Footer -->
-            <div class="pt-4 border-t border-stone-800 flex items-center justify-between gap-3 flex-wrap">
-              <button x-show="item.job.description" type="button"
-                      @click="expandedId = (expandedId === item.job.job_id ? null : item.job.job_id)"
-                      class="text-xs font-medium text-stone-400 hover:text-amber-300 transition">
-                <span x-text="expandedId === item.job.job_id ? '▲ Hide Job Details' : '▼ View Full Job Details'"></span>
-              </button>
-              <div x-show="!item.job.description"></div>
-
-              <div class="flex items-center gap-2.5">
-                <button x-show="item.job.contact_email && item.job.contact_email.trim().length > 0"
-                        @click="openApplyModal(item.job)"
-                        class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-stone-950 text-xs font-bold transition shadow">
-                  ✉ Apply via Email
-                </button>
-                <a :href="item.job.url" target="_blank"
-                   class="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-100 text-xs font-semibold transition">
-                  Open Job ↗
-                </a>
-              </div>
-            </div>
-          </article>
-        </template>
-      </div>
-    </section>
-  </main>
-
-  <!-- Simple Email Apply Modal -->
-  <div x-show="applyModal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" style="display:none;">
-    <div class="surface rounded-2xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-stone-800 pb-3">
-        <div>
-          <h3 class="text-base font-bold text-stone-100" x-text="'Apply: ' + (activeJob?.title || '')"></h3>
-          <p class="text-xs text-stone-400" x-text="(activeJob?.company || '') + ' · CV: ' + (file?.name || 'resume.pdf')"></p>
-        </div>
-        <button @click="applyModal = false" class="text-stone-400 hover:text-white text-2xl leading-none">&times;</button>
-      </div>
-
-      <div x-show="draftLoading" class="py-12 text-center text-sm text-amber-300">
-        Writing a clean, professional application email for you...
-      </div>
-
-      <div x-show="!draftLoading" class="space-y-4">
-        <div>
-          <label class="block text-xs font-semibold text-stone-300 mb-1">Hiring / HR Email</label>
-          <input type="email" x-model="emailForm.to_email"
-                 class="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-sm text-stone-100 focus:outline-none focus:border-amber-500" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-stone-300 mb-1">Subject</label>
-          <input type="text" x-model="emailForm.subject"
-                 class="w-full px-3.5 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-sm text-stone-100 focus:outline-none focus:border-amber-500" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-stone-300 mb-1">Application Email</label>
-          <textarea rows="8" x-model="emailForm.body"
-                    class="w-full px-4 py-3 rounded-xl bg-stone-900 border border-stone-700 text-sm text-stone-200 leading-relaxed focus:outline-none focus:border-amber-500"></textarea>
-        </div>
-
-        <div class="p-4 rounded-xl bg-stone-900/90 border border-stone-800 space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-stone-100">Quick Send (No Setup Needed)</span>
-            <span class="text-xs text-stone-400">Opens your email pre-filled</span>
-          </div>
           <div class="flex flex-wrap gap-2">
-            <a :href="gmailComposeUrl()" target="_blank" @click="markApplied()"
-               class="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold transition">
-              📧 Open in Gmail
-            </a>
-            <a :href="outlookComposeUrl()" target="_blank" @click="markApplied()"
-               class="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-semibold transition">
-              📨 Open in Outlook
-            </a>
-            <button type="button" @click="copyEmailText()"
-                    class="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 text-xs font-medium transition">
-              <span x-text="copied ? '✓ Copied!' : '📋 Copy Text'"></span>
-            </button>
+            <a :href="gmailUrl()" target="_blank" @click="saveToTracker(activeItem.job, 'applied')"
+              class="btn-olive px-3.5 py-2 rounded-xl font-semibold">📧 Open in Gmail (attach CV)</a>
+            <a :href="outlookUrl()" target="_blank" @click="saveToTracker(activeItem.job, 'applied')"
+              class="px-3.5 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] text-[#23281D] font-semibold">📨 Open
+              in Outlook</a>
           </div>
-        </div>
 
-        <div class="p-4 rounded-xl bg-amber-950/25 border border-amber-500/25 flex flex-wrap items-center justify-between gap-3">
-          <div class="text-xs">
-            <div class="font-semibold text-amber-200">Auto-Send Directly with <span x-text="file?.name"></span> Attached</div>
-            <div class="text-stone-400 mt-0.5" x-text="smtpConfigured ? 'Connected as ' + smtp.user : 'One-time 30-second Gmail connection'"></div>
+          <details class="p-3 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8]">
+            <summary class="cursor-pointer font-semibold text-[#3B4A1E]">View Full Cover Letter</summary>
+            <textarea rows="8" x-model="draftData.cover_letter"
+              class="mt-2 w-full px-3 py-2 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"></textarea>
+          </details>
+        </div>
+      </div>
+
+      <!-- Sub-tab 4: Interview Practice -->
+      <div x-show="modalTab === 'interview'" class="space-y-3 text-xs">
+        <div x-show="modalLoading" class="py-8 text-center text-[#556B2F] font-semibold">Preparing tailored interview
+          questions...</div>
+        <template x-for="(q, idx) in interviewQuestions" :key="idx">
+          <div class="p-3.5 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] space-y-2">
+            <div class="font-bold text-[#23281D]" x-text="(idx + 1) + '. ' + q.question"></div>
+            <div class="text-[#616758]" x-text="'[' + q.category + '] ' + q.why_asked"></div>
+            <textarea rows="3" x-model="q.userAnswer" placeholder="Type your practice answer here..."
+              class="w-full px-3 py-2 rounded-lg bg-[#FFFDF9] border border-[#E2DAC8]"></textarea>
+            <button @click="submitInterviewAnswer(q)" :disabled="!q.userAnswer"
+              class="btn-olive px-3 py-1.5 rounded-lg font-semibold">Get Feedback</button>
+            <div x-show="q.feedback" class="p-3 rounded-lg bg-[#EBF0E1] border border-[#C8D4B2] space-y-1">
+              <div class="font-bold text-[#3B4A1E]" x-text="'Score: ' + (q.feedback?.score || 0) + '/100'"></div>
+              <div class="text-[#23281D]" x-text="'Strengths: ' + (q.feedback?.strengths || []).join(' | ')"></div>
+              <div class="text-[#4A5043]" x-text="'Improvements: ' + (q.feedback?.improvements || []).join(' | ')">
+              </div>
+            </div>
           </div>
-          <button @click="sendEmail()" :disabled="sending || !emailForm.to_email"
-                  class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-40 text-xs font-bold text-stone-950 transition">
-            <span x-show="!sending">Send with CV</span>
-            <span x-show="sending">Sending...</span>
-          </button>
-        </div>
-
-        <div x-show="sendStatus" class="p-3 rounded-xl text-xs"
-             :class="sendError ? 'bg-rose-500/15 border border-rose-500/30 text-rose-300' : 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'"
-             x-text="sendStatus"></div>
+        </template>
       </div>
     </div>
   </div>
 
-  <!-- Connect Email Modal -->
-  <div x-show="smtpModal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4" style="display:none;">
-    <div class="surface rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+  <!-- ===================== CV BUILDER MODAL ===================== -->
+  <div x-show="builderModal"
+    class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4"
+    style="display:none;" role="dialog" aria-modal="true">
+    <div class="surface rounded-2xl max-w-xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-3 text-xs shadow-2xl">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold text-stone-100">✉ Connect Your Email</h3>
-        <button @click="smtpModal = false" class="text-stone-400 hover:text-white text-2xl leading-none">&times;</button>
+        <h3 class="text-base font-bold text-[#23281D]">Quick ATS-Friendly CV Builder</h3>
+        <button @click="builderModal = false"
+          class="text-[#616758] hover:text-[#23281D] text-2xl leading-none">&times;</button>
       </div>
-
-      <div class="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-stone-300 space-y-1.5">
-        <div class="font-semibold text-amber-300">3-step Gmail setup (30 seconds):</div>
-        <ol class="list-decimal pl-4 space-y-1">
-          <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" class="text-amber-300 underline font-semibold">Google App Passwords ↗</a>.</li>
-          <li>Type <b>JobHunt</b> and click <b>Create</b>.</li>
-          <li>Paste the 16-letter passcode below.</li>
-        </ol>
+      <div class="grid grid-cols-2 gap-2.5">
+        <input type="text" x-model="builder.full_name" placeholder="Full Name *"
+          class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="text" x-model="builder.field" placeholder="Field (Accounting, AI, Marketing...)"
+          class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="email" x-model="builder.email" placeholder="Email"
+          class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="text" x-model="builder.location" placeholder="City, Country"
+          class="px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
       </div>
+      <input type="text" x-model="builder.headline" placeholder="2-sentence summary of your background"
+        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+      <textarea rows="2" x-model="builder.education" placeholder="Education (degree, university, year)"
+        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
+      <textarea rows="3" x-model="builder.experience" placeholder="Experience / Internships (real tasks and outcomes)"
+        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
+      <textarea rows="2" x-model="builder.projects" placeholder="Projects or Volunteer Work"
+        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]"></textarea>
+      <input type="text" x-model="builder.skills" placeholder="Skills (comma-separated)"
+        class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+      <button @click="submitCVBuilder()" :disabled="!builder.full_name"
+        class="btn-olive w-full py-2.5 rounded-xl font-bold">Build & Analyze CV</button>
+    </div>
+  </div>
 
-      <div class="space-y-3 text-xs">
-        <div>
-          <label class="block text-stone-300 mb-1">Your Full Name</label>
-          <input type="text" x-model="smtp.sender_name" placeholder="e.g. Wasif Sohail" class="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-stone-100" />
-        </div>
-        <div>
-          <label class="block text-stone-300 mb-1">Your Email (Gmail, Outlook, or Yahoo)</label>
-          <input type="email" x-model="smtp.user" @input="autoDetectProvider()" placeholder="you@gmail.com" class="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-stone-100" />
-        </div>
-        <div>
-          <label class="block text-stone-300 mb-1">16-Letter App Passcode</label>
-          <input type="password" x-model="smtp.password" placeholder="xxxx xxxx xxxx xxxx" class="w-full px-3 py-2.5 rounded-xl bg-stone-900 border border-stone-700 text-stone-100" />
-        </div>
+  <!-- ===================== AUTH MODAL ===================== -->
+  <div x-show="authModal"
+    class="fixed inset-0 z-50 bg-[#23281D]/55 backdrop-blur-sm flex items-center justify-center p-4"
+    style="display:none;" role="dialog" aria-modal="true">
+    <div class="surface rounded-2xl max-w-sm w-full p-6 space-y-3 text-xs shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-[#23281D]" x-text="user ? 'Account' : 'Sign In / Register'"></h3>
+        <button @click="authModal = false"
+          class="text-[#616758] hover:text-[#23281D] text-2xl leading-none">&times;</button>
       </div>
-
-      <div x-show="smtpTestMsg" class="p-3 rounded-xl text-xs"
-           :class="smtpTestErr ? 'bg-rose-500/15 border border-rose-500/30 text-rose-300' : 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'"
-           x-text="smtpTestMsg"></div>
-
-      <div class="flex items-center justify-between pt-2">
-        <button type="button" @click="testSmtp()" :disabled="smtpTesting || !smtp.user || !smtp.password"
-                class="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-40 text-xs font-medium text-stone-200">
-          <span x-show="!smtpTesting">Test Email</span>
-          <span x-show="smtpTesting">Testing...</span>
-        </button>
-        <button type="button" @click="saveSmtp()" :disabled="!smtp.user || !smtp.password"
-                class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-xs font-bold text-stone-950">
-          Save & Connect
-        </button>
+      <div x-show="user" class="space-y-3">
+        <div class="text-[#4A5043]">Signed in as <b x-text="user?.email"></b></div>
+        <button @click="logout()" class="w-full py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] font-semibold">Sign
+          Out</button>
+      </div>
+      <div x-show="!user" class="space-y-3">
+        <input type="email" x-model="authForm.email" placeholder="Email"
+          class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <input type="password" x-model="authForm.password" placeholder="Password (min 6 chars)"
+          class="w-full px-3 py-2 rounded-lg bg-[#F5F2EB] border border-[#E2DAC8]" />
+        <div class="flex gap-2">
+          <button @click="login()" class="btn-olive flex-1 py-2 rounded-xl font-bold">Sign In</button>
+          <button @click="register()"
+            class="flex-1 py-2 rounded-xl bg-[#F5F2EB] border border-[#E2DAC8] font-semibold">Register</button>
+        </div>
       </div>
     </div>
   </div>
 
   <script>
-    function agentApp() {
+    const I18N = {
+      en: {
+        appTitle: 'JobHunt AI',
+        appSubtitle: 'Career Workspace',
+        tabSearch: 'Job Matches',
+        tabSkills: 'Skill Gaps',
+        tabTracker: 'Job Board',
+        cvBuilderNav: 'CV Builder',
+        signIn: 'Sign In',
+        privacyNotice: 'Privacy: CV text is sent to your configured LLM for analysis and automatically deleted after retention expires.',
+        deleteAllData: 'Delete All My Data',
+        step1Title: '1. Upload or Try a Sample CV',
+        uploadPrompt: 'Drop or Click to Upload CV',
+        uploadHint: 'Max 5 MB · Supports PDF, DOCX, TXT',
+        trySample: 'Try an instant sample CV (no upload needed):',
+        step2Title: '2. Review & Edit Search Profile',
+        editableHint: 'Edit roles, skills, or locations before searching',
+        startSearch: 'Search Jobs Across Portals',
+        searching: 'Searching & Scoring...',
+        cvHealthTitle: 'CV Health Check',
+        topMatches: 'Top Matching Jobs',
+        emptyHeading: 'Your calm, focused job search starts here',
+        emptyBody: 'Upload your CV or try a sample above to get a health check, edit your profile, and match against 10 job sources.',
+      },
+      ur: {
+        appTitle: 'جاب ہنٹ اے آئی',
+        appSubtitle: 'کیریئر ورک اسپیس',
+        tabSearch: 'ملازمت تلاش',
+        tabSkills: 'اسکل گیپ',
+        tabTracker: 'درخواست بورڈ',
+        cvBuilderNav: 'سی وی بلڈر',
+        signIn: 'سائن ان',
+        privacyNotice: 'رازداری: آپ کا سی وی تجزیے کے لیے LLM کو بھیجا جاتا ہے اور مقررہ وقت کے بعد خودکار حذف ہو جاتا ہے۔',
+        deleteAllData: 'میرا تمام ڈیٹا حذف کریں',
+        step1Title: '1. سی وی اپ لوڈ کریں یا نمونہ آزمائیں',
+        uploadPrompt: 'سی وی اپ لوڈ کرنے کے لیے کلک کریں',
+        uploadHint: 'زیادہ سے زیادہ 5 MB · PDF, DOCX, TXT',
+        trySample: 'بغیر اپ لوڈ کے نمونہ سی وی آزمائیں:',
+        step2Title: '2. پروفائل چیک اور ایڈٹ کریں',
+        editableHint: 'تلاش سے پہلے ترمیم کریں',
+        startSearch: 'ملازمتیں تلاش کریں',
+        searching: 'تلاش اور اسکورنگ جاری ہے...',
+        cvHealthTitle: 'سی وی ہیلتھ چیک',
+        topMatches: 'بہترین مطابقت والی ملازمتیں',
+        emptyHeading: 'اپنی ملازمت کی تلاش یہاں سے شروع کریں',
+        emptyBody: 'سی وی اپ لوڈ کریں یا نمونہ منتخب کریں تاکہ آپ کو بہترین ملازمتیں اور سی وی فیڈبیک مل سکے۔',
+      }
+    };
+
+    function jobApp() {
       return {
-        availablePortals: [
-          { id: 'linkedin', label: 'LinkedIn' },
-          { id: 'indeed', label: 'Indeed' },
-          { id: 'remoteok', label: 'RemoteOK' },
-          { id: 'remotive', label: 'Remotive' },
-          { id: 'himalayas', label: 'Himalayas' },
-          { id: 'wwr', label: 'WeWorkRemotely' },
-          { id: 'greenhouse', label: 'Greenhouse' },
-          { id: 'rozee', label: 'Rozee.pk' },
+        lang: 'en', activeTab: 'search', error: '', notice: '',
+        kanbanColumns: [
+          { id: 'saved', label: 'Saved' },
+          { id: 'applied', label: 'Applied' },
+          { id: 'interview', label: 'Interview' },
+          { id: 'offer', label: 'Offer' },
+          { id: 'rejected', label: 'Rejected' },
         ],
-        selectedPortals: ['linkedin', 'remoteok', 'remotive', 'himalayas', 'wwr', 'greenhouse', 'rozee'],
-        file: null, location: '', workType: '', datePosted: 'week', limit: 12, minMatch: 65,
-        running: false, runId: null, error: '', logs: [], showLogs: false, profile: null, jobs: [],
-        searchFilter: '', onlyWithEmail: false, appliedIds: [], expandedId: null,
+        config: { sources: [], sample_cvs: [], public_mode: false, smtp_enabled: true },
+        user: null, authModal: false, authForm: { email: '', password: '' },
+        file: null, analyzing: false, searching: false, runId: null, statusText: '',
+        profile: null, health: null, queriesInput: '', locationsInput: '', skillsInput: '',
+        selectedSources: ['linkedin', 'remoteok', 'remotive', 'himalayas', 'arbeitnow', 'greenhouse', 'lever', 'ashby', 'rozee'],
+        customBoards: { greenhouse: '', lever: '', ashby: '' },
+        workType: '', datePosted: 'week', minMatch: 65,
+        sourceStatuses: [], primaryJobs: [], otherJobs: [], tokenUsage: {},
+        filterText: '', filterSource: '', sortBy: 'score', filterVisa: false, filterEmailOnly: false,
+        skillGap: null, trackerItems: [],
+        detailModal: false, modalTab: 'overview', modalLoading: false, activeItem: null,
+        tailoredDraft: null, draftData: null, draftTo: '', draftOpts: { tone: 'professional', length: 'medium', language: 'en' },
+        interviewQuestions: [],
+        builderModal: false, builder: { full_name: '', field: '', email: '', location: '', headline: '', education: '', experience: '', projects: '', skills: '' },
 
-        applyModal: false, draftLoading: false, activeJob: null,
-        emailForm: { to_email: '', subject: '', body: '' },
-        sending: false, sendStatus: '', sendError: false, copied: false,
+        t(key) { return (I18N[this.lang] && I18N[this.lang][key]) || I18N.en[key] || key; },
+        toggleLang() { this.lang = this.lang === 'en' ? 'ur' : 'en'; },
 
-        smtpModal: false, smtpConfigured: false, smtpTesting: false, smtpTestMsg: '', smtpTestErr: false,
-        smtp: { host: 'smtp.gmail.com', port: 587, user: '', password: '', sender_name: '' },
-
-        init() {
-          try {
-            const saved = JSON.parse(sessionStorage.getItem('jh_smtp') || 'null');
-            if (saved && saved.user) {
-              this.smtp = { ...this.smtp, ...saved };
-              this.smtpConfigured = Boolean(this.smtp.user && this.smtp.password);
-            }
-          } catch (_) {}
-        },
-
-        autoDetectProvider() {
-          const email = (this.smtp.user || '').toLowerCase();
-          if (email.includes('@outlook.') || email.includes('@hotmail.') || email.includes('@live.')) {
-            this.smtp.host = 'smtp.office365.com'; this.smtp.port = 587;
-          } else if (email.includes('@yahoo.')) {
-            this.smtp.host = 'smtp.mail.yahoo.com'; this.smtp.port = 587;
-          } else {
-            this.smtp.host = 'smtp.gmail.com'; this.smtp.port = 587;
+        async init() {
+          const r = await fetch('/api/config');
+          if (r.ok) {
+            this.config = await r.json();
+            this.user = this.config.user;
           }
+          this.loadTracker();
         },
 
-        gmailComposeUrl() {
-          return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(this.emailForm.to_email || '')}&su=${encodeURIComponent(this.emailForm.subject || '')}&body=${encodeURIComponent(this.emailForm.body || '')}`;
+        _applyProfile(data) {
+          this.runId = data.run_id;
+          this.profile = data.profile;
+          this.health = data.health;
+          this.queriesInput = (this.profile.search_queries || []).join(', ');
+          this.locationsInput = (this.profile.target_locations || [this.profile.location]).filter(Boolean).join(', ');
+          this.skillsInput = (this.profile.skills || []).join(', ');
         },
 
-        outlookComposeUrl() {
-          return `https://outlook.live.com/mail/0/deeplink/compose?to=${encodeURIComponent(this.emailForm.to_email || '')}&subject=${encodeURIComponent(this.emailForm.subject || '')}&body=${encodeURIComponent(this.emailForm.body || '')}`;
-        },
-
-        async copyEmailText() {
+        async analyzeUploadedCV() {
+          if (!this.file) return;
+          this.analyzing = true; this.error = '';
+          const fd = new FormData(); fd.append('resume', this.file);
           try {
-            await navigator.clipboard.writeText(`Subject: ${this.emailForm.subject}\n\n${this.emailForm.body}`);
-            this.copied = true; setTimeout(() => this.copied = false, 2000);
-          } catch (_) {}
+            const res = await fetch('/api/analyze-cv', { method: 'POST', body: fd });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || 'CV analysis failed');
+            this._applyProfile(d);
+          } catch (e) { this.error = e.message; } finally { this.analyzing = false; }
         },
 
-        markApplied() {
-          if (this.activeJob && !this.appliedIds.includes(this.activeJob.job_id)) {
-            this.appliedIds.push(this.activeJob.job_id);
+        async analyzeSampleCV(sampleId) {
+          this.analyzing = true; this.error = ''; this.file = null;
+          const fd = new FormData(); fd.append('sample_id', sampleId);
+          try {
+            const res = await fetch('/api/analyze-cv', { method: 'POST', body: fd });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || 'Sample CV failed');
+            this._applyProfile(d);
+          } catch (e) { this.error = e.message; } finally { this.analyzing = false; }
+        },
+
+        async submitCVBuilder() {
+          this.analyzing = true; this.error = ''; this.builderModal = false;
+          try {
+            const res = await fetch('/api/build-cv', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(this.builder)
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || 'CV builder failed');
+            this._applyProfile(d);
+            this.notice = 'CV built and analyzed! Review your profile and click Search Jobs.';
+          } catch (e) { this.error = e.message; } finally { this.analyzing = false; }
+        },
+
+        async startSearch() {
+          this.searching = true; this.error = ''; this.sourceStatuses = []; this.primaryJobs = []; this.otherJobs = [];
+          this.profile.search_queries = this.queriesInput.split(',').map(s => s.trim()).filter(Boolean);
+          this.profile.target_locations = this.locationsInput.split(',').map(s => s.trim()).filter(Boolean);
+          this.profile.skills = this.skillsInput.split(',').map(s => s.trim()).filter(Boolean);
+
+          const custom = {};
+          for (const k of ['greenhouse', 'lever', 'ashby']) {
+            const arr = (this.customBoards[k] || '').split(',').map(s => s.trim()).filter(Boolean);
+            if (arr.length) custom[k] = arr;
           }
-        },
 
-        async testSmtp() {
-          this.smtpTesting = true; this.smtpTestMsg = ''; this.smtpTestErr = false;
           try {
-            const res = await fetch('/api/test-smtp', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+            const res = await fetch('/api/search', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                smtp_host: this.smtp.host,
-                smtp_port: Number(this.smtp.port) || 587,
-                smtp_user: this.smtp.user,
-                smtp_password: this.smtp.password,
+                run_id: this.runId, profile: this.profile, sources: this.selectedSources,
+                work_type: this.workType, date_posted: this.datePosted, min_match: Number(this.minMatch),
+                custom_boards: custom
               })
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || 'Connection failed');
-            this.smtpTestMsg = '✓ ' + data.message;
-          } catch (err) {
-            this.smtpTestErr = true;
-            this.smtpTestMsg = err.message;
-          } finally {
-            this.smtpTesting = false;
-          }
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.detail || 'Search failed');
+
+            const es = new EventSource('/api/stream/' + this.runId);
+            es.addEventListener('status', e => { this.statusText = JSON.parse(e.data).text; });
+            es.addEventListener('source_status', e => { this.sourceStatuses.push(JSON.parse(e.data)); });
+            es.addEventListener('results', e => {
+              const r = JSON.parse(e.data);
+              this.primaryJobs = r.primary_jobs || [];
+              this.otherJobs = r.other_jobs || [];
+              this.tokenUsage = r.token_usage || {};
+            });
+            es.addEventListener('cancelled', () => { this.statusText = 'Cancelled.'; this.searching = false; es.close(); });
+            es.addEventListener('error', e => {
+              if (e.data) this.error = JSON.parse(e.data).message;
+              this.searching = false; es.close();
+            });
+            es.addEventListener('done', () => { this.statusText = 'Search complete.'; this.searching = false; es.close(); });
+          } catch (e) { this.error = e.message; this.searching = false; }
         },
 
-        saveSmtp() {
-          this.smtpConfigured = Boolean(this.smtp.user && this.smtp.password);
-          try { sessionStorage.setItem('jh_smtp', JSON.stringify(this.smtp)); } catch (_) {}
-          this.smtpModal = false;
+        async cancelSearch() {
+          if (!this.runId) return;
+          await fetch(`/api/runs/${this.runId}/cancel`, { method: 'POST' });
         },
 
-        get filteredJobs() {
-          const q = this.searchFilter.toLowerCase().trim();
-          return this.jobs.filter(j => {
-            if (this.onlyWithEmail && !j.job.contact_email) return false;
-            if (q && !`${j.job.title} ${j.job.company} ${j.job.portal}`.toLowerCase().includes(q)) return false;
+        _filterList(list) {
+          const q = this.filterText.toLowerCase().trim();
+          let out = list.filter(r => {
+            if (this.filterSource && r.job.portal !== this.filterSource) return false;
+            if (this.filterVisa && r.job.visa_sponsorship !== true) return false;
+            if (this.filterEmailOnly && !r.job.contact_email) return false;
+            if (q && !`${r.job.title} ${r.job.company} ${r.job.location}`.toLowerCase().includes(q)) return false;
             return true;
           });
+          if (this.sortBy === 'date') {
+            out = [...out].sort((a, b) => (b.job.posted_date || '').localeCompare(a.job.posted_date || ''));
+          }
+          return out;
+        },
+        get filteredPrimary() { return this._filterList(this.primaryJobs); },
+        get filteredOther() { return this._filterList(this.otherJobs); },
+
+        openDetailModal(item, tab = 'overview') {
+          this.activeItem = item; this.modalTab = tab; this.detailModal = true;
+          this.tailoredDraft = null; this.draftData = null; this.interviewQuestions = [];
+          this.draftTo = (item.job.contact_email || '').split(';')[0].trim();
+          if (tab === 'draft') this.loadDraft();
         },
 
-        async startAgent() {
-          this.error = ''; this.logs = []; this.jobs = []; this.profile = null; this.running = true; this.expandedId = null;
-          const fd = new FormData();
-          fd.append('resume', this.file);
-          fd.append('portals', this.selectedPortals.join(','));
-          fd.append('location', this.location);
-          fd.append('work_type', this.workType);
-          fd.append('date_posted', this.datePosted);
-          fd.append('limit', this.limit);
-          fd.append('min_match', this.minMatch);
-
+        async loadTailoredCV() {
+          if (this.tailoredDraft) return;
+          this.modalLoading = true;
           try {
-            const res = await fetch('/api/run', { method: 'POST', body: fd });
-            if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Failed to start agent'); }
-            const { run_id } = await res.json();
-            this.runId = run_id;
-
-            const es = new EventSource('/api/stream/' + run_id);
-            es.addEventListener('thought', e => this.logs.push({ type: 'thought', text: JSON.parse(e.data).text }));
-            es.addEventListener('tool_call', e => {
-              const d = JSON.parse(e.data);
-              this.logs.push({ type: 'tool_call', text: `Searching ${d.args.portals?.join(', ') || d.tool} for "${d.args.query || ''}"...` });
+            const r = await fetch('/api/jobs/tailor-cv', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ run_id: this.runId, job: this.activeItem.job })
             });
-            es.addEventListener('tool_result', e => {
-              const d = JSON.parse(e.data);
-              this.logs.push({ type: 'tool_result', text: d.summary });
-            });
-            es.addEventListener('profile', e => {
-              this.profile = JSON.parse(e.data);
-              if (!this.smtp.sender_name && this.profile?.name) this.smtp.sender_name = this.profile.name;
-            });
-            es.addEventListener('jobs', e => { this.jobs = JSON.parse(e.data).items || []; });
-            es.addEventListener('error', e => {
-              if (e.data) { const m = JSON.parse(e.data).message; this.error = m; this.logs.push({ type: 'error', text: m }); }
-              this.running = false; es.close();
-            });
-            es.addEventListener('done', () => { this.running = false; es.close(); });
-          } catch (err) {
-            this.error = err.message; this.running = false;
-          }
+            this.tailoredDraft = await r.json();
+          } finally { this.modalLoading = false; }
         },
 
-        async openApplyModal(job) {
-          this.activeJob = job;
-          this.applyModal = true;
-          this.draftLoading = true;
-          this.sendStatus = '';
-          this.sendError = false;
-          this.emailForm = { to_email: (job.contact_email || '').split(';')[0].trim(), subject: '', body: '' };
-
+        async loadDraft() {
+          this.modalLoading = true;
           try {
-            const res = await fetch('/api/draft-email', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ run_id: this.runId, job })
+            const r = await fetch('/api/jobs/draft-email', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ run_id: this.runId, job: this.activeItem.job, ...this.draftOpts })
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || 'Could not draft email');
-            this.emailForm.subject = data.subject || `Application for ${job.title}`;
-            this.emailForm.body = data.body || '';
-          } catch (err) {
-            this.sendError = true;
-            this.sendStatus = err.message;
-          } finally {
-            this.draftLoading = false;
-          }
+            this.draftData = await r.json();
+          } finally { this.modalLoading = false; }
         },
 
-        async sendEmail() {
-          if (!this.smtp.user || !this.smtp.password) {
-            this.smtpModal = true;
-            this.smtpTestErr = true;
-            this.smtpTestMsg = 'Connect your email first to send directly with CV attached.';
-            return;
-          }
-          this.sending = true; this.sendStatus = ''; this.sendError = false;
+        gmailUrl() {
+          if (!this.draftData) return '#';
+          return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(this.draftTo)}&su=${encodeURIComponent(this.draftData.subject || '')}&body=${encodeURIComponent(this.draftData.email_body || '')}`;
+        },
+        outlookUrl() {
+          if (!this.draftData) return '#';
+          return `https://outlook.live.com/mail/0/deeplink/compose?to=${encodeURIComponent(this.draftTo)}&subject=${encodeURIComponent(this.draftData.subject || '')}&body=${encodeURIComponent(this.draftData.email_body || '')}`;
+        },
+
+        async loadInterviewQuestions() {
+          if (this.interviewQuestions.length) return;
+          this.modalLoading = true;
           try {
-            const res = await fetch('/api/send-email', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                run_id: this.runId,
-                to_email: this.emailForm.to_email,
-                subject: this.emailForm.subject,
-                body: this.emailForm.body,
-                smtp_host: this.smtp.host,
-                smtp_port: Number(this.smtp.port) || 587,
-                smtp_user: this.smtp.user,
-                smtp_password: this.smtp.password,
-                sender_name: this.smtp.sender_name,
-              })
+            const r = await fetch('/api/jobs/interview-questions', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ run_id: this.runId, job: this.activeItem.job })
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || 'Email send failed');
-            this.sendError = false;
-            this.sendStatus = `✓ Sent to ${data.to} with ${data.attachment} attached.`;
-            this.markApplied();
-          } catch (err) {
-            this.sendError = true;
-            this.sendStatus = err.message;
-          } finally {
-            this.sending = false;
+            const d = await r.json();
+            this.interviewQuestions = (d.questions || []).map(q => ({ ...q, userAnswer: '', feedback: null }));
+          } finally { this.modalLoading = false; }
+        },
+
+        async submitInterviewAnswer(q) {
+          const r = await fetch('/api/jobs/interview-feedback', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ run_id: this.runId, job: this.activeItem.job, question: q.question, answer: q.userAnswer })
+          });
+          q.feedback = await r.json();
+        },
+
+        async loadSkillGap() {
+          if (!this.runId) return;
+          const r = await fetch(`/api/runs/${this.runId}/skill-gap`);
+          if (r.ok) this.skillGap = await r.json();
+        },
+
+        async loadTracker() {
+          const r = await fetch('/api/tracker');
+          if (r.ok) this.trackerItems = (await r.json()).items || [];
+        },
+
+        async saveToTracker(job, status = 'saved') {
+          const r = await fetch('/api/tracker', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ job_id: job.job_id, title: job.title, company: job.company, portal: job.portal, url: job.url, status })
+          });
+          if (r.ok) { this.notice = `Added "${job.title}" to your Job Board.`; this.loadTracker(); }
+        },
+
+        async updateTracker(app) {
+          await fetch('/api/tracker', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(app) });
+        },
+
+        async deleteTracker(id) {
+          await fetch(`/api/tracker/${id}`, { method: 'DELETE' });
+          this.loadTracker();
+        },
+
+        async login() {
+          const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.authForm) });
+          const d = await r.json();
+          if (!r.ok) { this.error = d.detail; return; }
+          this.user = d.user; this.authModal = false; this.loadTracker();
+        },
+        async register() {
+          const r = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.authForm) });
+          const d = await r.json();
+          if (!r.ok) { this.error = d.detail; return; }
+          this.user = d.user; this.authModal = false; this.loadTracker();
+        },
+        async logout() {
+          await fetch('/api/auth/logout', { method: 'POST' });
+          this.user = null; this.authModal = false; this.loadTracker();
+        },
+        async deleteAllData() {
+          if (!confirm('Delete all your saved runs, CV text, and tracked applications?')) return;
+          const r = await fetch('/api/auth/delete-all-data', { method: 'DELETE' });
+          if (r.ok) {
+            this.profile = null; this.health = null; this.primaryJobs = []; this.otherJobs = []; this.trackerItems = [];
+            this.notice = 'All your saved runs, CV text, and tracked applications have been deleted.';
           }
         }
       };
     }
   </script>
 </body>
+
 </html>

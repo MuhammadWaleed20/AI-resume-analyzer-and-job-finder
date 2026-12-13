@@ -1,39 +1,126 @@
-"""FastAPI backend: SSE agent streaming, multi-portal scraping, AI email drafting & SMTP CV sending."""
+"""FastAPI backend for AI Resume Analyzer & Job Finder v2.0."""
 
 from __future__ import annotations
 
 import csv
 import io
 import json
-import queue
-import threading
+import logging
 import uuid
 from pathlib import Path
-from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Cookie, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from src.agent import draft_application_email, run_job_agent
-from src.mailer import send_application_email, test_smtp_connection
-from src.models import CandidateProfile, JobItem, RankedJob
-from src.resume_parser import extract_resume_text
+from src.career_tools import (
+    analyze_cv,
+    build_cv_from_form,
+    check_cv_health,
+    draft_application,
+    evaluate_interview_answer,
+    generate_interview_questions,
+    generate_skill_gap_report,
+    tailor_cv_for_job,
+)
+from src.config import get_settings
+from src.database import Database
+from src.llm import create_llm_provider
+from src.mailer import PublicModeSMTPDisabledError, send_application_email, test_smtp_connection
+from src.models import (
+    AppStatus,
+    CandidateProfile,
+    CVBuilderInput,
+    JobItem,
+    RankedJob,
+)
+from src.pipeline import RunManager
+from src.resume_parser import ResumeValidationError, extract_resume_text
+from src.sample_data import SAMPLE_CVS
+from src.security import (
+    SlidingWindowRateLimiter,
+    hash_password,
+    sanitize_csv_cell,
+    sanitize_job_url,
+    sign_token,
+    verify_password,
+    verify_token,
+)
+from src.sources.registry import list_sources
 
 load_dotenv()
 
-app = FastAPI(title="JobHunt AI Agent Pro")
-STATIC_DIR = Path(__file__).parent / "static"
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+# Structured JSON logging without personal data
+logging.basicConfig(
+    level=logging.INFO,
+    format='{"time":"%(asctime)s","level":"%(levelname)s","logger":"%(name)s","message":"%(message)s"}',
+)
+logger = logging.getLogger("jobhunt.server")
 
-RUNS: dict[str, dict[str, Any]] = {}
+
+# ── Module-Level Request Schemas (required for FastAPI with postponed annotations) ──
+class AuthRequest(BaseModel):
+    email: str
+    password: str
+    display_name: str = ""
 
 
-@app.get("/")
-def index():
-    return FileResponse(STATIC_DIR / "index.html")
+class StartSearchRequest(BaseModel):
+    run_id: str
+    profile: CandidateProfile
+    sources: list[str] = Field(
+        default_factory=lambda: [
+            "linkedin",
+            "remoteok",
+            "remotive",
+            "himalayas",
+            "arbeitnow",
+            "greenhouse",
+            "lever",
+            "ashby",
+            "rozee",
+        ]
+    )
+    work_type: str = ""
+    date_posted: str = "week"
+    limit: int = Field(default=12, ge=3, le=30)
+    min_match: int = Field(default=65, ge=0, le=95)
+    custom_boards: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class DraftRequest(BaseModel):
+    run_id: str
+    job: JobItem
+    tone: str = "professional"
+    length: str = "medium"
+    language: str = "en"
+
+
+class TailorRequest(BaseModel):
+    run_id: str
+    job: JobItem
+
+
+class InterviewAnswerRequest(BaseModel):
+    run_id: str
+    job: JobItem
+    question: str
+    answer: str
+
+
+class TrackerUpsertRequest(BaseModel):
+    id: str | None = None
+    job_id: str
+    title: str
+    company: str = ""
+    portal: str = ""
+    url: str = ""
+    status: AppStatus = "saved"
+    notes: str = ""
+    applied_date: str = ""
+    follow_up_date: str = ""
 
 
 class TestSmtpRequest(BaseModel):
@@ -43,175 +130,411 @@ class TestSmtpRequest(BaseModel):
     smtp_password: str
 
 
-@app.post("/api/test-smtp")
-def api_test_smtp(req: TestSmtpRequest):
-    try:
-        return test_smtp_connection(req.smtp_host, req.smtp_port, req.smtp_user, req.smtp_password)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/run")
-async def start_run(
-    resume: UploadFile = File(...),
-    portals: str = Form("linkedin,remoteok,remotive,himalayas,wwr,greenhouse,rozee"),
-    location: str = Form(""),
-    work_type: str = Form(""),
-    date_posted: str = Form("week"),
-    limit: int = Form(10),
-    min_match: int = Form(70),
-):
-    cv_bytes = await resume.read()
-    cv_filename = resume.filename or "resume.pdf"
-    try:
-        resume_text = extract_resume_text(cv_bytes, cv_filename)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    if len(resume_text) < 30:
-        raise HTTPException(status_code=400, detail="Could not extract enough text from this resume.")
-
-    portal_list = [p.strip() for p in portals.split(",") if p.strip()]
-    run_id = uuid.uuid4().hex[:12]
-    q: queue.Queue[tuple[str, dict[str, Any]] | None] = queue.Queue()
-    RUNS[run_id] = {
-        "queue": q,
-        "resume_text": resume_text,
-        "cv_bytes": cv_bytes,
-        "cv_filename": cv_filename,
-        "profile": None,
-        "ranked": [],
-    }
-
-    def _worker():
-        def emit(event: str, payload: dict[str, Any]) -> None:
-            q.put((event, payload))
-
-        try:
-            profile, ranked = run_job_agent(
-                resume_text=resume_text,
-                portals=portal_list,
-                location_override=location,
-                work_type=work_type,
-                date_posted=date_posted,
-                limit_per_portal=limit,
-                min_match=min_match,
-                emit=emit,
-            )
-            RUNS[run_id]["profile"] = profile
-            RUNS[run_id]["ranked"] = ranked
-            emit("done", {"total": len(ranked)})
-        except Exception as exc:
-            emit("error", {"message": str(exc)})
-        finally:
-            q.put(None)
-
-    threading.Thread(target=_worker, daemon=True).start()
-    return {"run_id": run_id}
-
-
-@app.get("/api/stream/{run_id}")
-def stream_run(run_id: str):
-    if run_id not in RUNS:
-        raise HTTPException(status_code=404, detail="Run not found")
-    q: queue.Queue = RUNS[run_id]["queue"]
-
-    def event_gen():
-        while True:
-            item = q.get()
-            if item is None:
-                break
-            ev, payload = item
-            yield f"event: {ev}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
-
-    return StreamingResponse(event_gen(), media_type="text/event-stream")
-
-
-class DraftEmailRequest(BaseModel):
-    run_id: str
-    job: JobItem
-
-
-@app.post("/api/draft-email")
-def api_draft_email(req: DraftEmailRequest):
-    run = RUNS.get(req.run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Session expired. Please run the agent again.")
-    profile = run.get("profile") or CandidateProfile()
-    try:
-        return draft_application_email(run["resume_text"], profile, req.job)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
 class SendEmailRequest(BaseModel):
     run_id: str
     to_email: str
     subject: str
     body: str
     smtp_host: str = ""
-    smtp_port: int = 0
+    smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
     sender_name: str = ""
 
 
-@app.post("/api/send-email")
-def api_send_email(req: SendEmailRequest):
-    run = RUNS.get(req.run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Session expired. Please run the agent again.")
-    try:
-        return send_application_email(
-            to_email=req.to_email,
-            subject=req.subject,
-            body=req.body,
-            cv_bytes=run["cv_bytes"],
-            cv_filename=run["cv_filename"],
-            smtp_host=req.smtp_host,
-            smtp_port=req.smtp_port,
-            smtp_user=req.smtp_user,
-            smtp_password=req.smtp_password,
-            sender_name=req.sender_name,
+def create_app(db_path: str | None = None) -> FastAPI:
+    cfg = get_settings()
+    db = Database(db_path or cfg.db_path)
+    run_manager = RunManager(db)
+    rate_limiter = SlidingWindowRateLimiter(max_requests=cfg.rate_limit_per_hour, window_seconds=3600)
+
+    app = FastAPI(title="AI Resume Analyzer & Job Finder", version="2.0.0")
+    static_dir = Path(__file__).parent / "static"
+    if static_dir.exists():
+        app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+    def _get_or_create_user_id(request: Request, response: Response, session_cookie: str | None) -> str:
+        uid = verify_token(session_cookie or "", cfg.app_secret)
+        if uid:
+            return uid
+        guest_id = f"guest_{uuid.uuid4().hex[:12]}"
+        token = sign_token(guest_id, cfg.app_secret)
+        response.set_cookie(
+            key="jh_session",
+            value=token,
+            httponly=True,
+            samesite="lax",
+            max_age=60 * 60 * 24 * 7,
         )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return guest_id
 
+    @app.get("/")
+    def index():
+        return FileResponse(static_dir / "index.html")
 
-@app.get("/api/export/{run_id}")
-def export_csv(run_id: str):
-    run = RUNS.get(run_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    ranked: list[RankedJob] = run.get("ranked", [])
+    @app.get("/health")
+    def health():
+        return {
+            "status": "ok",
+            "version": "2.0.0",
+            "public_mode": cfg.public_mode,
+            "llm_provider": cfg.llm_provider,
+            "sources_available": len(list_sources()),
+        }
 
-    buf = io.StringIO()
-    fields = [
-        "match_score", "portal", "title", "company", "location",
-        "work_type", "seniority", "contact_email",
-        "matched_skills", "missing_skills", "ai_verdict", "url",
-    ]
-    writer = csv.DictWriter(buf, fieldnames=fields)
-    writer.writeheader()
-    for r in ranked:
-        writer.writerow(
-            {
-                "match_score": r.match_score,
-                "portal": r.job.portal,
-                "title": r.job.title,
-                "company": r.job.company,
-                "location": r.job.location,
-                "work_type": r.job.work_type,
-                "seniority": r.job.seniority,
-                "contact_email": r.job.contact_email,
-                "matched_skills": ", ".join(r.matched_skills),
-                "missing_skills": ", ".join(r.missing_skills),
-                "ai_verdict": r.ai_verdict,
-                "url": r.job.url,
-            }
+    @app.get("/api/config")
+    def api_config(request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        user = db.get_user_by_id(uid) if uid.startswith("usr_") else None
+        return {
+            "public_mode": cfg.public_mode,
+            "smtp_enabled": not cfg.public_mode,
+            "llm_provider": cfg.llm_provider,
+            "cv_retention_hours": cfg.cv_retention_hours,
+            "sources": list_sources(),
+            "sample_cvs": [{"id": k, "label": v["label"]} for k, v in SAMPLE_CVS.items()],
+            "user": user,
+        }
+
+    # ── User Accounts & Privacy (Phase 5.2, 5.4) ──
+    @app.post("/api/auth/register")
+    def auth_register(req: AuthRequest, response: Response):
+        if "@" not in req.email or len(req.password) < 6:
+            raise HTTPException(status_code=400, detail="Enter a valid email and a password of at least 6 characters.")
+        if db.get_user_by_email(req.email):
+            raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        user = db.create_user(req.email, hash_password(req.password), req.display_name)
+        token = sign_token(user["id"], cfg.app_secret)
+        response.set_cookie("jh_session", token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14)
+        return {"user": user}
+
+    @app.post("/api/auth/login")
+    def auth_login(req: AuthRequest, response: Response):
+        user = db.get_user_by_email(req.email)
+        if not user or not verify_password(req.password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+        token = sign_token(user["id"], cfg.app_secret)
+        response.set_cookie("jh_session", token, httponly=True, samesite="lax", max_age=60 * 60 * 24 * 14)
+        return {"user": {"id": user["id"], "email": user["email"], "display_name": user["display_name"]}}
+
+    @app.post("/api/auth/logout")
+    def auth_logout(response: Response):
+        response.delete_cookie("jh_session")
+        return {"status": "logged_out"}
+
+    @app.delete("/api/auth/delete-all-data")
+    def delete_all_data(request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        summary = db.delete_all_user_data(uid)
+        logger.info("User data purged cleanly.")
+        return {"status": "deleted", **summary}
+
+    # ── Step 1: Analyze CV (Upload, Sample CV, or CV Builder) ──
+    @app.post("/api/analyze-cv")
+    async def api_analyze_cv(
+        request: Request,
+        response: Response,
+        resume: UploadFile | None = File(default=None),
+        sample_id: str = Form(""),
+        jh_session: str | None = Cookie(default=None),
+    ):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        allowed, retry_after = rate_limiter.allow(f"analyze:{uid}")
+        if not allowed:
+            raise HTTPException(status_code=429, detail=f"Rate limit reached. Try again in {retry_after}s.")
+
+        cv_bytes: bytes | None = None
+        if sample_id and sample_id in SAMPLE_CVS:
+            sample = SAMPLE_CVS[sample_id]
+            cv_filename = sample["filename"]
+            resume_text = sample["text"]
+            cv_bytes = resume_text.encode("utf-8")
+        elif resume is not None:
+            cv_bytes = await resume.read()
+            cv_filename = resume.filename or "resume.pdf"
+            try:
+                resume_text = extract_resume_text(
+                    cv_bytes,
+                    cv_filename,
+                    max_mb=cfg.max_upload_mb,
+                    max_pdf_pages=cfg.max_pdf_pages,
+                )
+            except ResumeValidationError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        else:
+            raise HTTPException(status_code=400, detail="Please upload a CV or choose a sample CV.")
+
+        provider = create_llm_provider(cfg, db=db)
+        try:
+            profile = analyze_cv(resume_text, provider)
+            health_report = check_cv_health(resume_text, provider)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"CV analysis failed: {exc}") from exc
+
+        run_id = db.create_run(
+            user_id=uid,
+            cv_filename=cv_filename,
+            resume_text=resume_text,
+            cv_bytes=cv_bytes,
+            profile=profile.model_dump(),
+            health=health_report.model_dump(),
+            retention_hours=cfg.cv_retention_hours,
         )
-    return StreamingResponse(
-        iter([buf.getvalue().encode("utf-8-sig")]),
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=matched_jobs.csv"},
-    )
+        return {
+            "run_id": run_id,
+            "cv_filename": cv_filename,
+            "profile": profile.model_dump(),
+            "health": health_report.model_dump(),
+            "token_usage": provider.usage.to_dict(),
+        }
+
+    @app.post("/api/build-cv")
+    def api_build_cv(
+        req: CVBuilderInput,
+        request: Request,
+        response: Response,
+        jh_session: str | None = Cookie(default=None),
+    ):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        resume_text = build_cv_from_form(req)
+        cv_filename = f"{req.full_name.strip().replace(' ', '_') or 'generated'}_CV.txt"
+        provider = create_llm_provider(cfg, db=db)
+        profile = analyze_cv(resume_text, provider)
+        health_report = check_cv_health(resume_text, provider)
+        run_id = db.create_run(
+            user_id=uid,
+            cv_filename=cv_filename,
+            resume_text=resume_text,
+            cv_bytes=resume_text.encode("utf-8"),
+            profile=profile.model_dump(),
+            health=health_report.model_dump(),
+            retention_hours=cfg.cv_retention_hours,
+        )
+        return {
+            "run_id": run_id,
+            "cv_filename": cv_filename,
+            "resume_text": resume_text,
+            "profile": profile.model_dump(),
+            "health": health_report.model_dump(),
+        }
+
+    # ── Step 2: Launch Search with User-Edited Profile ──
+    @app.post("/api/search")
+    def api_start_search(
+        req: StartSearchRequest,
+        request: Request,
+        response: Response,
+        jh_session: str | None = Cookie(default=None),
+    ):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        allowed, retry_after = rate_limiter.allow(f"search:{uid}")
+        if not allowed:
+            raise HTTPException(status_code=429, detail=f"Search rate limit reached. Try again in {retry_after}s.")
+
+        run = db.get_run(req.run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found or access denied.")
+
+        run_manager.start_search(
+            run_id=req.run_id,
+            user_id=uid,
+            profile=req.profile,
+            sources=req.sources,
+            work_type=req.work_type,
+            date_posted=req.date_posted,
+            limit=req.limit,
+            min_match=req.min_match,
+            custom_boards=req.custom_boards,
+        )
+        return {"run_id": req.run_id, "status": "running"}
+
+    @app.get("/api/stream/{run_id}")
+    def api_stream(run_id: str, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        if not db.get_run(run_id, uid):
+            raise HTTPException(status_code=404, detail="Run not found.")
+        q = run_manager.get_queue(run_id)
+        if q is None:
+            raise HTTPException(status_code=404, detail="No active stream for this run.")
+
+        def event_gen():
+            while True:
+                item = q.get()
+                if item is None:
+                    break
+                ev, payload = item
+                yield f"event: {ev}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+    @app.post("/api/runs/{run_id}/cancel")
+    def api_cancel_run(run_id: str, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        if not db.get_run(run_id, uid):
+            raise HTTPException(status_code=404, detail="Run not found.")
+        db.update_run(run_id, uid, cancelled=1, status="cancelled", progress="Cancellation requested.")
+        return {"status": "cancelled"}
+
+    @app.get("/api/runs/{run_id}")
+    def api_get_run(run_id: str, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+        run.pop("cv_bytes", None)
+        return run
+
+    # ── Per-Job Career Tools (Drafts, Tailored CV, Skill Gaps, Interview Practice) ──
+    @app.post("/api/jobs/draft-email")
+    def api_draft_email(req: DraftRequest, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(req.run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+        profile = CandidateProfile.model_validate(run["profile"])
+        provider = create_llm_provider(cfg, db=db)
+        return draft_application(run["resume_text"], profile, req.job, provider, req.tone, req.length, req.language).model_dump()
+
+    @app.post("/api/jobs/tailor-cv")
+    def api_tailor_cv(req: TailorRequest, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(req.run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+        profile = CandidateProfile.model_validate(run["profile"])
+        provider = create_llm_provider(cfg, db=db)
+        return tailor_cv_for_job(run["resume_text"], profile, req.job, provider).model_dump()
+
+    @app.get("/api/runs/{run_id}/skill-gap")
+    def api_skill_gap(run_id: str, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+        profile = CandidateProfile.model_validate(run["profile"])
+        ranked = [RankedJob.model_validate(x) for x in (run["primary_jobs"] or run["other_jobs"])]
+        return generate_skill_gap_report(ranked, profile).model_dump()
+
+    @app.post("/api/jobs/interview-questions")
+    def api_interview_questions(req: TailorRequest, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(req.run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+        provider = create_llm_provider(cfg, db=db)
+        qs = generate_interview_questions(run["resume_text"], req.job, provider)
+        return {"questions": [q.model_dump() for q in qs]}
+
+    @app.post("/api/jobs/interview-feedback")
+    def api_interview_feedback(req: InterviewAnswerRequest, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        if not db.get_run(req.run_id, uid):
+            raise HTTPException(status_code=404, detail="Run not found.")
+        provider = create_llm_provider(cfg, db=db)
+        return evaluate_interview_answer(req.question, req.answer, req.job, provider).model_dump()
+
+    # ── Application Tracker CRUD (Phase 2.10) ──
+    @app.get("/api/tracker")
+    def api_list_tracker(request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        return {"items": db.list_applications(uid)}
+
+    @app.post("/api/tracker")
+    def api_upsert_tracker(req: TrackerUpsertRequest, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        data = req.model_dump()
+        data["url"] = sanitize_job_url(data.get("url", ""))
+        return db.upsert_application(uid, data)
+
+    @app.delete("/api/tracker/{app_id}")
+    def api_delete_tracker(app_id: str, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        if not db.delete_application(uid, app_id):
+            raise HTTPException(status_code=404, detail="Tracked application not found.")
+        return {"status": "deleted"}
+
+    # ── Local-Only SMTP (Disabled when PUBLIC_MODE=true) ──
+    @app.post("/api/test-smtp")
+    def api_test_smtp(req: TestSmtpRequest):
+        try:
+            return test_smtp_connection(req.smtp_host, req.smtp_port, req.smtp_user, req.smtp_password, public_mode=cfg.public_mode)
+        except PublicModeSMTPDisabledError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/send-email")
+    def api_send_email(req: SendEmailRequest, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(req.run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+        try:
+            return send_application_email(
+                to_email=req.to_email,
+                subject=req.subject,
+                body=req.body,
+                cv_bytes=run.get("cv_bytes"),
+                cv_filename=run.get("cv_filename") or "resume.pdf",
+                smtp_host=req.smtp_host,
+                smtp_port=req.smtp_port,
+                smtp_user=req.smtp_user,
+                smtp_password=req.smtp_password,
+                sender_name=req.sender_name,
+                public_mode=cfg.public_mode,
+            )
+        except PublicModeSMTPDisabledError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # ── Safe CSV Export (Formula Injection Protected — Phase 5.6) ──
+    @app.get("/api/export/{run_id}")
+    def export_csv(run_id: str, request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+
+        rows = (run.get("primary_jobs") or []) + (run.get("other_jobs") or [])
+        buf = io.StringIO()
+        fields = [
+            "bucket", "match_score", "scoring_method", "portal", "title", "company", "location",
+            "work_type", "salary", "visa_sponsorship", "contact_email",
+            "matched_skills", "missing_skills", "verdict", "scam_warnings", "url",
+        ]
+        writer = csv.DictWriter(buf, fieldnames=fields)
+        writer.writeheader()
+        primary_ids = {r["job"]["job_id"] for r in (run.get("primary_jobs") or [])}
+        for r in rows:
+            j = r["job"]
+            writer.writerow(
+                {
+                    "bucket": "top_match" if j["job_id"] in primary_ids else "other_possibility",
+                    "match_score": r.get("match_score", 0),
+                    "scoring_method": r.get("scoring_method", ""),
+                    "portal": sanitize_csv_cell(j.get("portal", "")),
+                    "title": sanitize_csv_cell(j.get("title", "")),
+                    "company": sanitize_csv_cell(j.get("company", "")),
+                    "location": sanitize_csv_cell(j.get("location", "")),
+                    "work_type": sanitize_csv_cell(j.get("work_type", "")),
+                    "salary": sanitize_csv_cell(j.get("salary", "")),
+                    "visa_sponsorship": sanitize_csv_cell(j.get("visa_sponsorship", "")),
+                    "contact_email": sanitize_csv_cell(j.get("contact_email", "")),
+                    "matched_skills": sanitize_csv_cell(", ".join(r.get("matched_skills") or [])),
+                    "missing_skills": sanitize_csv_cell(", ".join(r.get("missing_skills") or [])),
+                    "verdict": sanitize_csv_cell(r.get("verdict", "")),
+                    "scam_warnings": sanitize_csv_cell(" | ".join(j.get("scam_warnings") or [])),
+                    "url": sanitize_csv_cell(sanitize_job_url(j.get("url", ""))),
+                }
+            )
+        return StreamingResponse(
+            iter([buf.getvalue().encode("utf-8-sig")]),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=matched_jobs.csv"},
+        )
+
+    return app
+
+
+app = create_app()
