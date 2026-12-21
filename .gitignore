@@ -6,4 +6,10 @@ venv/
 output/
 *.csv
 *.jsonl
+!eval/sample_dataset.jsonl
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
+data/*.sqlite*
 .DS_Store

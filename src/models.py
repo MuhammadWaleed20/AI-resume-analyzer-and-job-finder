@@ -6,7 +6,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-
 ExperienceLevel = Literal["internship", "entry", "associate", "mid", "senior", "director", "executive"]
 SourceState = Literal["success", "empty", "blocked", "timeout", "error"]
 ScoringMethod = Literal["llm", "keyword_fallback"]

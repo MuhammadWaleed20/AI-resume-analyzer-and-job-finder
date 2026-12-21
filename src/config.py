@@ -6,14 +6,19 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 try:
-    from dotenv import load_dotenv
+    from dotenv import load_dotenv as _dotenv_load
 except ImportError:
-    def load_dotenv() -> bool:
-        return False
+    _dotenv_load = None  # type: ignore[assignment]
 
 DEFAULT_SECRET = "dev-local-secret-change-in-prod"
+
+
+def _load_env_file() -> None:
+    if _dotenv_load is not None:
+        _dotenv_load()
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -48,15 +53,30 @@ class Settings:
     app_secret_is_default: bool
 
 
+class ConfigurationError(RuntimeError):
+    """Raised when required production configuration is missing or insecure."""
+
+
+def validate_settings(cfg: Settings) -> None:
+    """Fail fast in PUBLIC_MODE if APP_SECRET is missing, default, or too short."""
+    if cfg.public_mode:
+        if cfg.app_secret_is_default or not cfg.app_secret or len(cfg.app_secret) < 16:
+            raise ConfigurationError(
+                "PUBLIC_MODE=true requires a strong non-default APP_SECRET (at least 16 characters). "
+                "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
+            )
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    load_dotenv()
-    secret = os.getenv("APP_SECRET", "").strip() or DEFAULT_SECRET
+    _load_env_file()
+    raw_secret = os.getenv("APP_SECRET", "").strip()
+    secret = raw_secret or DEFAULT_SECRET
     public_mode = _env_bool("PUBLIC_MODE", False)
     return Settings(
         llm_provider=os.getenv("LLM_PROVIDER", "gemini").strip().lower(),
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite",
         gemini_embed_model=os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001").strip(),
         ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip(),
         ollama_model=os.getenv("OLLAMA_MODEL", "llama3.1").strip(),
@@ -74,7 +94,7 @@ def get_settings() -> Settings:
         indeed_proxy=os.getenv("INDEED_PROXY", "").strip(),
         indeed_domain=os.getenv("INDEED_DOMAIN", "").strip(),
         cookie_secure=_env_bool("COOKIE_SECURE", public_mode),
-        app_secret_is_default=secret == DEFAULT_SECRET,
+        app_secret_is_default=(not raw_secret or secret == DEFAULT_SECRET),
     )
 
 
@@ -86,3 +106,7 @@ def ensure_data_dir(db_path: str) -> Path:
     p = Path(db_path)
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def _unused_helper(_: Any = None) -> None:
+    return None

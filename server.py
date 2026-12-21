@@ -26,7 +26,7 @@ from src.career_tools import (
     generate_skill_gap_report,
     tailor_cv_for_job,
 )
-from src.config import get_settings, reset_settings_cache
+from src.config import get_settings, reset_settings_cache, validate_settings
 from src.database import Database
 from src.llm import create_llm_provider
 from src.mailer import PublicModeSMTPDisabledError, send_application_email, test_smtp_connection
@@ -51,6 +51,7 @@ from src.security import (
     verify_token,
 )
 from src.sources.registry import list_sources
+from src.tailor_check import verify_tailored_cv
 
 load_dotenv()
 
@@ -136,15 +137,43 @@ class SendEmailRequest(BaseModel):
     sender_name: str = ""
 
 
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+class FeedbackRequest(BaseModel):
+    run_id: str
+    job_id: str
+    label: str
+    reason: str = ""
+    consent: bool = False
+
+
+class VerifyTailoredCVRequest(BaseModel):
+    run_id: str
+    tailored_cv: str
+
+
 def create_app(db_path: str | None = None) -> FastAPI:
     reset_settings_cache()
     cfg = get_settings()
+    validate_settings(cfg)
     db = Database(db_path or cfg.db_path)
     run_manager = RunManager(db)
     rate_limiter = SlidingWindowRateLimiter(max_requests=cfg.rate_limit_per_hour, window_seconds=3600)
     login_limiter = SlidingWindowRateLimiter(max_requests=10, window_seconds=900)
 
-    app = FastAPI(title="AI Resume Analyzer & Job Finder", version="2.0.0")
+    app = FastAPI(title="AI Resume Analyzer & Job Finder", version="2.1.0")
+
+    @app.middleware("http")
+    async def add_request_id(request: Request, call_next):
+        req_id = request.headers.get("x-request-id") or f"req_{uuid.uuid4().hex[:12]}"
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = req_id
+        return response
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=static_dir), name="static")
@@ -249,7 +278,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         jh_session: str | None = Cookie(default=None),
     ):
         uid = _get_or_create_user_id(request, response, jh_session)
-        allowed, retry_after = rate_limiter.allow(f"analyze:{uid}")
+        allowed, retry_after = rate_limiter.allow_all([f"analyze:{uid}", f"analyze_ip:{_client_ip(request)}"])
         if not allowed:
             raise HTTPException(status_code=429, detail=f"Rate limit reached. Try again in {retry_after}s.")
 
@@ -274,7 +303,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         else:
             raise HTTPException(status_code=400, detail="Please upload a CV or choose a sample CV.")
 
-        provider = create_llm_provider(cfg, db=db)
+        provider = create_llm_provider(cfg, db=db, user_id=uid)
         try:
             profile = analyze_cv(resume_text, provider)
             health_report = check_cv_health(resume_text, provider)
@@ -307,7 +336,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         jh_session: str | None = Cookie(default=None),
     ):
         uid = _get_or_create_user_id(request, response, jh_session)
-        allowed, retry_after = rate_limiter.allow(f"analyze:{uid}")
+        allowed, retry_after = rate_limiter.allow_all([f"analyze:{uid}", f"analyze_ip:{_client_ip(request)}"])
         if not allowed:
             raise HTTPException(status_code=429, detail=f"Rate limit reached. Try again in {retry_after}s.")
 
@@ -318,7 +347,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
         safe_name = (req.full_name.strip().replace(" ", "_") or "my_profile")
         cv_filename = f"{safe_name}_CV.txt"
-        provider = create_llm_provider(cfg, db=db)
+        provider = create_llm_provider(cfg, db=db, user_id=uid)
         try:
             profile = analyze_cv(resume_text, provider)
             health_report = check_cv_health(resume_text, provider)
@@ -369,7 +398,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         jh_session: str | None = Cookie(default=None),
     ):
         uid = _get_or_create_user_id(request, response, jh_session)
-        allowed, retry_after = rate_limiter.allow(f"search:{uid}")
+        allowed, retry_after = rate_limiter.allow_all([f"search:{uid}", f"search_ip:{_client_ip(request)}"])
         if not allowed:
             raise HTTPException(status_code=429, detail=f"Search rate limit reached. Try again in {retry_after}s.")
 
@@ -439,7 +468,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if not run:
             raise HTTPException(status_code=404, detail="Run not found.")
         profile = CandidateProfile.model_validate(run["profile"])
-        provider = create_llm_provider(cfg, db=db)
+        provider = create_llm_provider(cfg, db=db, user_id=uid)
         return draft_application(run["resume_text"], profile, req.job, provider, req.tone, req.length, req.language).model_dump()
 
     @app.post("/api/jobs/tailor-cv")
@@ -449,7 +478,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         if not run:
             raise HTTPException(status_code=404, detail="Run not found.")
         profile = CandidateProfile.model_validate(run["profile"])
-        provider = create_llm_provider(cfg, db=db)
+        provider = create_llm_provider(cfg, db=db, user_id=uid)
         return tailor_cv_for_job(run["resume_text"], profile, req.job, provider).model_dump()
 
     @app.get("/api/runs/{run_id}/skill-gap")
@@ -468,7 +497,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         run = db.get_run(req.run_id, uid)
         if not run:
             raise HTTPException(status_code=404, detail="Run not found.")
-        provider = create_llm_provider(cfg, db=db)
+        provider = create_llm_provider(cfg, db=db, user_id=uid)
         qs = generate_interview_questions(run["resume_text"], req.job, provider)
         return {"questions": [q.model_dump() for q in qs]}
 
@@ -477,7 +506,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
         uid = _get_or_create_user_id(request, response, jh_session)
         if not db.get_run(req.run_id, uid):
             raise HTTPException(status_code=404, detail="Run not found.")
-        provider = create_llm_provider(cfg, db=db)
+        provider = create_llm_provider(cfg, db=db, user_id=uid)
         return evaluate_interview_answer(req.question, req.answer, req.job, provider).model_dump()
 
     # ── Application Tracker CRUD ──
@@ -580,6 +609,63 @@ def create_app(db_path: str | None = None) -> FastAPI:
             media_type="text/csv",
             headers={"Content-Disposition": "attachment; filename=matched_jobs.csv"},
         )
+
+    # ── Production Upgrades: CV Verifier, Consent Feedback, Source Health & Skill Demand ──
+    @app.post("/api/jobs/verify-tailored-cv")
+    def api_verify_tailored_cv(
+        req: VerifyTailoredCVRequest,
+        request: Request,
+        response: Response,
+        jh_session: str | None = Cookie(default=None),
+    ):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        run = db.get_run(req.run_id, uid)
+        if not run:
+            raise HTTPException(status_code=404, detail="Run not found.")
+        return verify_tailored_cv(run.get("resume_text") or "", req.tailored_cv).to_dict()
+
+    @app.post("/api/feedback")
+    def api_feedback(
+        req: FeedbackRequest,
+        request: Request,
+        response: Response,
+        jh_session: str | None = Cookie(default=None),
+    ):
+        if not req.consent:
+            raise HTTPException(status_code=400, detail="Explicit user consent is required to store match feedback.")
+        if req.label not in {"good", "bad"}:
+            raise HTTPException(status_code=400, detail="Label must be 'good' or 'bad'.")
+        uid = _get_or_create_user_id(request, response, jh_session)
+        return db.record_match_feedback(uid, req.run_id, req.job_id, req.label, req.reason)
+
+    @app.get("/api/health/sources")
+    def api_source_health(request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        runs = db.list_runs_for_user(uid, limit=10)
+        summary: dict[str, dict[str, int]] = {}
+        for r in runs:
+            for src in r.get("sources") or []:
+                name = str(src.get("source", "unknown"))
+                st = str(src.get("status", "unknown"))
+                summary.setdefault(name, {})[st] = summary.get(name, {}).get(st, 0) + 1
+        return {"sources": summary, "runs_inspected": len(runs)}
+
+    @app.get("/api/analytics/skill-demand")
+    def api_skill_demand(request: Request, response: Response, jh_session: str | None = Cookie(default=None)):
+        uid = _get_or_create_user_id(request, response, jh_session)
+        runs = db.list_runs_for_user(uid, limit=10)
+        matched_counts: dict[str, int] = {}
+        missing_counts: dict[str, int] = {}
+        for r in runs:
+            for item in (r.get("primary_jobs") or []) + (r.get("other_jobs") or []):
+                for s in item.get("matched_skills") or []:
+                    matched_counts[s] = matched_counts.get(s, 0) + 1
+                for s in item.get("missing_skills") or []:
+                    missing_counts[s] = missing_counts.get(s, 0) + 1
+        return {
+            "top_matched_skills": sorted(matched_counts.items(), key=lambda x: x[1], reverse=True)[:15],
+            "top_missing_skills": sorted(missing_counts.items(), key=lambda x: x[1], reverse=True)[:15],
+        }
 
     return app
 

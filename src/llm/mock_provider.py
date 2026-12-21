@@ -12,8 +12,8 @@ from src.llm.base import LLMProvider
 class MockProvider(LLMProvider):
     provider_name = "mock"
 
-    def __init__(self, model: str = "mock-deterministic-v1", db: Any | None = None) -> None:
-        super().__init__(model=model, db=db)
+    def __init__(self, model: str = "mock-deterministic-v1", db: Any | None = None, user_id: str = "") -> None:
+        super().__init__(model=model, db=db, user_id=user_id)
         self.usage.input_cost_per_m = 0.0
         self.usage.output_cost_per_m = 0.0
 

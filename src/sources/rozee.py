@@ -36,7 +36,7 @@ class RozeeAdapter(JobSourceAdapter):
 
             soup = BeautifulSoup(resp.text, "html.parser")
             for a in soup.select("a[href*='-jobs-']"):
-                href = a.get("href", "")
+                href = str(a.get("href") or "")
                 if not href or href in seen:
                     continue
                 title = a.get_text(" ", strip=True)
@@ -69,4 +69,4 @@ class RozeeAdapter(JobSourceAdapter):
         ms = int((time.perf_counter() - t0) * 1000)
         if jobs:
             return SourceResult(jobs, SourceStatus(source=self.name, status="success", jobs_found=len(jobs), duration_ms=ms))
-        return SourceResult([], SourceStatus(source=self.name, status=last_state, duration_ms=ms, detail=last_detail))
+        return SourceResult([], SourceStatus(source=self.name, status=last_state, duration_ms=ms, detail=last_detail))  # type: ignore[arg-type]

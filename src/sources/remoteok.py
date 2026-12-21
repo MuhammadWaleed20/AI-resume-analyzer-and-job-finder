@@ -20,7 +20,7 @@ class RemoteOKAdapter(JobSourceAdapter):
         resp = http_get("https://remoteok.com/api", retries=1, timeout=9, expect_json=True)
         ms = int((time.perf_counter() - t0) * 1000)
         if not resp.ok:
-            return SourceResult([], SourceStatus(source=self.name, status=resp.state, duration_ms=ms, detail=resp.error_detail))
+            return SourceResult([], SourceStatus(source=self.name, status=resp.state, duration_ms=ms, detail=resp.error_detail))  # type: ignore[arg-type]
 
         tokens = {
             t.lower()
@@ -59,4 +59,4 @@ class RemoteOKAdapter(JobSourceAdapter):
                 break
 
         status = "success" if jobs else "empty"
-        return SourceResult(jobs, SourceStatus(source=self.name, status=status, jobs_found=len(jobs), duration_ms=ms))
+        return SourceResult(jobs, SourceStatus(source=self.name, status=status, jobs_found=len(jobs), duration_ms=ms))  # type: ignore[arg-type]

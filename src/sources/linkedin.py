@@ -63,8 +63,8 @@ class LinkedInAdapter(JobSourceAdapter):
                     base = card.select_one("div.base-card, div.job-search-card")
                     urn = (base.get("data-entity-urn") if base else "") or ""
                     link_el = card.select_one("a.base-card__full-link")
-                    href = link_el.get("href", "").split("?")[0] if link_el else ""
-                    m = re.search(r"(\d{6,})", urn or href)
+                    href = str(link_el.get("href") or "").split("?")[0] if link_el else ""
+                    m = re.search(r"(\d{6,})", str(urn or href))
                     if not m or m.group(1) in seen:
                         continue
                     jid = m.group(1)
@@ -103,7 +103,7 @@ class LinkedInAdapter(JobSourceAdapter):
                                 title=title,
                                 company=comp_el.get_text(strip=True) if comp_el else "",
                                 location=loc_text,
-                                posted_date=(t_el.get("datetime") or t_el.get_text(strip=True)) if t_el else "",
+                                posted_date=str((t_el.get("datetime") or t_el.get_text(strip=True)) if t_el else ""),
                                 work_type=wt,
                                 seniority=seniority,
                                 url=href or f"https://www.linkedin.com/jobs/view/{jid}/",
@@ -124,7 +124,7 @@ class LinkedInAdapter(JobSourceAdapter):
             [],
             SourceStatus(
                 source=self.name,
-                status=last_state if last_state in {"blocked", "timeout", "error"} else "empty",
+                status=last_state if last_state in {"blocked", "timeout", "error"} else "empty",  # type: ignore[arg-type]
                 jobs_found=0,
                 duration_ms=ms,
                 detail=last_detail or "0 postings matched exact filters (filters were NOT widened silently).",

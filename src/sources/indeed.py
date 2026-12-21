@@ -23,23 +23,33 @@ try:
 
     _IMPERSONATE = True
 except ImportError:
-    import requests as cffi_requests
+    import requests as cffi_requests  # type: ignore[import-untyped,no-redef]
 
     _IMPERSONATE = False
 
+US_STATE_ABBRS = {
+    "al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "id", "il", "in",
+    "ia", "ks", "ky", "la", "me", "md", "ma", "mi", "mn", "ms", "mo", "mt", "ne", "nv",
+    "nh", "nj", "nm", "ny", "nc", "nd", "oh", "ok", "or", "pa", "ri", "sc", "sd", "tn",
+    "tx", "ut", "vt", "va", "wa", "wv", "wi", "wy", "dc",
+}
+
+US_STATE_RE = re.compile(r",\s*([a-z]{2})(?:\s+\d{5})?$", re.I)
+
 COUNTRY_KEYWORDS: list[tuple[tuple[str, ...], str, str]] = [
+    (("usa", "united states", "u.s.", "u.s.a.", "new york", "san francisco", "san jose", "seattle", "austin", "chicago", "boston", "indianapolis"), "USA", "www.indeed.com"),
     (("pakistan", "islamabad", "lahore", "karachi", "rawalpindi", "peshawar", "faisalabad", "multan", "pk"), "Pakistan", "pk.indeed.com"),
     (("uk", "united kingdom", "london", "manchester", "birmingham", "england"), "UK", "uk.indeed.com"),
-    (("canada", "toronto", "vancouver", "montreal", "ottawa", "ca"), "Canada", "ca.indeed.com"),
+    (("canada", "toronto", "vancouver", "montreal", "ottawa", "calgary"), "Canada", "ca.indeed.com"),
     (("uae", "united arab emirates", "dubai", "abu dhabi", "sharjah", "ae"), "United Arab Emirates", "ae.indeed.com"),
-    (("india", "bangalore", "bengaluru", "mumbai", "delhi", "hyderabad", "pune", "in"), "India", "in.indeed.com"),
-    (("germany", "berlin", "munich", "hamburg", "de"), "Germany", "de.indeed.com"),
-    (("australia", "sydney", "melbourne", "au"), "Australia", "au.indeed.com"),
-    (("saudi", "riyadh", "jeddah", "sa"), "Saudi Arabia", "sa.indeed.com"),
+    (("india", "bangalore", "bengaluru", "mumbai", "delhi", "hyderabad", "pune", "chennai"), "India", "in.indeed.com"),
+    (("germany", "berlin", "munich", "hamburg"), "Germany", "de.indeed.com"),
+    (("australia", "sydney", "melbourne", "brisbane"), "Australia", "au.indeed.com"),
+    (("saudi", "saudi arabia", "riyadh", "jeddah"), "Saudi Arabia", "sa.indeed.com"),
     (("singapore", "sg"), "Singapore", "sg.indeed.com"),
-    (("netherlands", "amsterdam", "nl"), "Netherlands", "nl.indeed.com"),
-    (("ireland", "dublin", "ie"), "Ireland", "ie.indeed.com"),
-    (("france", "paris", "fr"), "France", "fr.indeed.com"),
+    (("netherlands", "amsterdam", "rotterdam"), "Netherlands", "nl.indeed.com"),
+    (("ireland", "dublin"), "Ireland", "ie.indeed.com"),
+    (("france", "paris", "lyon"), "France", "fr.indeed.com"),
 ]
 
 HOURS_MAP = {"24h": 24, "week": 168, "month": 720}
@@ -64,16 +74,23 @@ def _clean_str(val: Any) -> str:
 
 
 def _detect_country(locations: list[str]) -> tuple[str, str, str]:
-    """Return (location_query, country_indeed, domain)."""
+    """Return (location_query, country_indeed, domain) without misclassifying US states or unknown countries."""
     for loc in locations:
-        low = (loc or "").strip().lower()
+        clean = (loc or "").strip()
+        low = clean.lower()
         if not low or low == "remote":
             continue
+        # 1. Check explicit US "City, ST" pattern first (prevents San Jose, CA -> Canada and Indianapolis, IN -> India)
+        m = US_STATE_RE.search(low)
+        if m and m.group(1).lower() in US_STATE_ABBRS and "canada" not in low and "india" not in low:
+            return clean, "USA", "www.indeed.com"
+        # 2. Match explicit country/city keywords
         for keys, country_name, domain in COUNTRY_KEYWORDS:
             if any(re.search(rf"\b{re.escape(k)}\b", low) for k in keys):
-                return loc.strip(), country_name, domain
-        return loc.strip(), "USA", "www.indeed.com"
-    return "", "USA", "www.indeed.com"
+                return clean, country_name, domain
+        # 3. Unknown country: do NOT silently force USA
+        return clean, "", "www.indeed.com"
+    return "", "", "www.indeed.com"
 
 
 def _format_salary(row: dict[str, Any]) -> str:
@@ -381,7 +398,7 @@ class IndeedAdapter(JobSourceAdapter):
             [],
             SourceStatus(
                 source=self.name,
-                status=state,
+                status=state,  # type: ignore[arg-type]
                 jobs_found=0,
                 duration_ms=ms,
                 detail=detail or "0 postings matched exact filters.",

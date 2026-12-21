@@ -1,4 +1,4 @@
-"""Abstract LLM provider interface with caching, token/cost tracking, and Pydantic retry validation."""
+"""Abstract LLM provider interface with user-scoped caching, token/cost tracking, and Pydantic retry validation."""
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ class TokenUsageTracker:
     completion_tokens: int = 0
     cache_hits: int = 0
     calls: int = 0
-    # Approximate cost per 1M tokens (Flash-class defaults, configurable)
     input_cost_per_m: float = 0.10
     output_cost_per_m: float = 0.40
 
@@ -61,13 +60,14 @@ def clean_json_text(text: str) -> str:
 class LLMProvider(ABC):
     provider_name: str = "base"
 
-    def __init__(self, model: str = "", db: Any | None = None) -> None:
+    def __init__(self, model: str = "", db: Any | None = None, user_id: str = "") -> None:
         self.model = model
         self.db = db
+        self.user_id = user_id
         self.usage = TokenUsageTracker()
 
     def _cache_key(self, kind: str, prompt: str, system: str) -> str:
-        raw = f"{self.provider_name}|{self.model}|{kind}|{system}|{prompt}"
+        raw = f"{self.user_id}|{self.provider_name}|{self.model}|{kind}|{system}|{prompt}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     @abstractmethod
@@ -86,7 +86,7 @@ class LLMProvider(ABC):
         self.usage.add(p_toks, c_toks, cached=False)
         cleaned = clean_json_text(text)
         if use_cache and self.db is not None and cleaned:
-            self.db.set_llm_cache(key, self.model, cleaned)
+            self.db.set_llm_cache(key, self.model, cleaned, user_id=self.user_id)
         return cleaned
 
     def generate_structured(
@@ -103,7 +103,9 @@ class LLMProvider(ABC):
                 f"{prompt}\n\nIMPORTANT: Your previous response failed JSON/schema validation ({last_err}). "
                 "Return ONLY valid JSON matching the exact requested keys."
             )
-            raw = self.generate_json_text(cur_prompt, system_instruction=system_instruction, use_cache=(use_cache and attempt == 0))
+            raw = self.generate_json_text(
+                cur_prompt, system_instruction=system_instruction, use_cache=(use_cache and attempt == 0)
+            )
             try:
                 data = json.loads(raw)
                 return schema.model_validate(data)

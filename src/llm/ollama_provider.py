@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import requests
+import requests  # type: ignore[import-untyped]
 
 from src.llm.base import LLMProvider
 
@@ -15,8 +15,14 @@ logger = logging.getLogger(__name__)
 class OllamaProvider(LLMProvider):
     provider_name = "ollama"
 
-    def __init__(self, base_url: str = "http://localhost:11434", model: str = "llama3.1", db: Any | None = None) -> None:
-        super().__init__(model=model, db=db)
+    def __init__(
+        self,
+        base_url: str = "http://localhost:11434",
+        model: str = "llama3.1",
+        db: Any | None = None,
+        user_id: str = "",
+    ) -> None:
+        super().__init__(model=model, db=db, user_id=user_id)
         self.base_url = base_url.rstrip("/")
         self.usage.input_cost_per_m = 0.0
         self.usage.output_cost_per_m = 0.0

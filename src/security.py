@@ -1,11 +1,13 @@
-"""Security, privacy, anti-injection, URL safety, CSV safety, and scam signal detection."""
+"""Security, privacy, SSRF defense, anti-injection, URL safety, CSV safety, and scam signal detection."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
+import socket
 import time
 from collections import defaultdict
 from urllib.parse import urlparse
@@ -27,11 +29,17 @@ INJECTION_PATTERNS = [
 
 SCAM_RULES: list[tuple[re.Pattern[str], str]] = [
     (
-        re.compile(r"(registration|application|training|processing|security)\s+(fee|deposit|charges?)|pay\s+to\s+apply", re.I),
+        re.compile(
+            r"(registration|application|training|processing|security)\s+(fee|deposit|charges?)|pay\s+to\s+apply",
+            re.I,
+        ),
         "Mentions an upfront fee or deposit. Legitimate employers do not charge applicants to apply.",
     ),
     (
-        re.compile(r"(send|share|provide)\s+(your\s+)?(cnic|ssn|passport|bank\s+account|credit\s+card|pin\s+code)", re.I),
+        re.compile(
+            r"(send|share|provide)\s+(your\s+)?(cnic|ssn|passport|bank\s+account|credit\s+card|pin\s+code)",
+            re.I,
+        ),
         "Asks for sensitive personal ID or banking details early in the application process.",
     ),
     (
@@ -39,7 +47,10 @@ SCAM_RULES: list[tuple[re.Pattern[str], str]] = [
         "Requests application contact only through a chat app (WhatsApp/Telegram) rather than an official portal or company email.",
     ),
     (
-        re.compile(r"earn\s+\$?\d{3,5}\s*(per\s+day|daily|weekly)\s*(with\s+no\s+experience|guaranteed|from\s+home)", re.I),
+        re.compile(
+            r"earn\s+\$?\d{3,5}\s*(per\s+day|daily|weekly)\s*(with\s+no\s+experience|guaranteed|from\s+home)",
+            re.I,
+        ),
         "Promises unusually high guaranteed daily/weekly earnings with no experience.",
     ),
 ]
@@ -54,6 +65,48 @@ def sanitize_job_url(url: str) -> str:
     if parsed.scheme.lower() not in ALLOWED_SCHEMES or not parsed.netloc:
         return ""
     return raw
+
+
+def is_safe_external_url(url: str, resolve_dns: bool = False) -> bool:
+    """SSRF guard: reject non-HTTP(S), localhost, and private/loopback/link-local IP ranges."""
+    clean = sanitize_job_url(url)
+    if not clean:
+        return False
+    parsed = urlparse(clean)
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in {"localhost", "0.0.0.0"} or host.endswith(".local") or host.endswith(".internal"):
+        return False
+
+    def _is_blocked_ip(ip_str: str) -> bool:
+        try:
+            ip = ipaddress.ip_address(ip_str)
+            return (
+                ip.is_private
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_multicast
+                or ip.is_reserved
+                or ip.is_unspecified
+            )
+        except ValueError:
+            return False
+
+    try:
+        ipaddress.ip_address(host)
+        return not _is_blocked_ip(host)
+    except ValueError:
+        pass
+
+    if resolve_dns:
+        try:
+            infos = socket.getaddrinfo(host, None)
+            for info in infos:
+                addr = str(info[4][0])
+                if _is_blocked_ip(addr):
+                    return False
+        except OSError:
+            return False
+    return True
 
 
 def sanitize_csv_cell(value: object) -> str:
@@ -128,17 +181,15 @@ def verify_token(token: str, secret: str) -> str | None:
     if not token or "." not in token:
         return None
     parts = token.rsplit(".", 2)
-    if len(parts) == 3:
-        user_id, expires, sig = parts
-        try:
-            if int(expires) < time.time():
-                return None
-        except ValueError:
+    if len(parts) != 3:
+        return None
+    user_id, expires, sig = parts
+    try:
+        if int(expires) < time.time():
             return None
-        expected = hmac.new(secret.encode("utf-8"), f"{user_id}.{expires}".encode("utf-8"), hashlib.sha256).hexdigest()
-    else:
-        user_id, sig = token.rsplit(".", 1)
-        expected = hmac.new(secret.encode("utf-8"), user_id.encode("utf-8"), hashlib.sha256).hexdigest()
+    except ValueError:
+        return None
+    expected = hmac.new(secret.encode("utf-8"), f"{user_id}.{expires}".encode("utf-8"), hashlib.sha256).hexdigest()
     return user_id if hmac.compare_digest(sig, expected) else None
 
 
@@ -167,4 +218,20 @@ class SlidingWindowRateLimiter:
             return False, retry_after
         recent.append(now)
         self._hits[key] = recent
+        return True, 0
+
+    def allow_all(self, keys: list[str]) -> tuple[bool, int]:
+        """Check and consume against ALL keys (e.g. both user session and client IP)."""
+        now = time.time()
+        if len(self._hits) > 2000:
+            self._sweep(now)
+        cutoff = now - self.window_seconds
+        for key in keys:
+            recent = [t for t in self._hits[key] if t > cutoff]
+            self._hits[key] = recent
+            if len(recent) >= self.max_requests:
+                retry_after = max(1, int(recent[0] + self.window_seconds - now))
+                return False, retry_after
+        for key in keys:
+            self._hits[key].append(now)
         return True, 0

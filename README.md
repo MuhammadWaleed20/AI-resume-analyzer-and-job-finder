@@ -1,74 +1,68 @@
-# AI Resume Analyzer & Job Finder (v2.0)
+# AI Resume Analyzer & Job Finder (v2.1 Production Ready)
 
-A reliable, transparent, multi-industry job search assistant built with **FastAPI**, **Tailwind CSS + Alpine.js**, **SQLite**, and a **swappable LLM layer** (Google Gemini `google-genai`, local Ollama, or offline Mock mode). Designed for students, fresh graduates, and professionals across **any field** (AI/Software, Accounting, Marketing, Teaching, Healthcare, Engineering, Design, and more).
+A multi-industry job search assistant built with **FastAPI**, **Tailwind CSS + Alpine.js**, **SQLite** (with PostgreSQL + Redis Docker Compose stack ready), and a swappable LLM layer (**Google Gemini**, local **Ollama**, or offline **Mock** mode).
 
-## Architecture (Honest Pipeline — No Fake "Agent" Claims)
+## Architecture
 
-```mermaid
-flowchart LR
-    A[Upload CV / Sample CV / CV Builder] --> B[Upload Validator & Text Extractor]
-    B --> C[LLM CV Analyzer + CV Health Check]
-    C --> D[User Reviews & Edits Profile]
-    D --> E[Parallel Job Source Adapters - 10 Portals + Custom ATS Boards]
-    E --> F[Cross-Source Deduplication + URL & Scam Checks]
-    F --> G[Stage 1: Embedding / TF-IDF Shortlist]
-    G --> H[Stage 2: Multi-Component LLM Scoring + Verbatim Quote Verification]
-    H --> I[Strict Min-Score Split: Top Matches vs. Other Possibilities]
-    I --> J[Tailored CV, EN/UR Drafts, Skill Gaps, Interview Prep & Tracker]
+```
+Browser (Tailwind + Alpine.js)
+        │  SSE live progress + X-Request-ID
+        ▼
+FastAPI Backend (server.py)
+  ├── Security: PBKDF2 (600k), expiring HMAC cookies, IP+session rate limiting,
+  │             SSRF URL guard, PUBLIC_MODE APP_SECRET startup enforcement
+  ├── 11 Job Source Adapters (src/sources/)
+  │     LinkedIn · Indeed · RemoteOK · Remotive · Himalayas · WWR ·
+  │     Arbeitnow · Greenhouse · Lever · Ashby · Rozee
+  ├── Hybrid Retrieval & Scoring (src/hybrid_retrieval.py, src/scoring.py)
+  │     BM25 + Embeddings/TF-IDF (batched <= 100) -> Whole-term & Semantic Skill Match
+  │     Formula: 0.45*skills + 0.25*experience + 0.15*level + 0.15*location
+  ├── Career Tools & Grounding (src/career_tools.py, src/tailor_check.py)
+  │     CV Analyzer · Tailored CV Hallucination Verifier · Skill Gap · Interview Prep
+  └── Persistence (src/database.py)
+        User-scoped llm_cache (purged on Delete All Data), Application Tracker,
+        Consent-gated Match Feedback, Unseen Jobs Tracking
 ```
 
-## Key Features
-- **10 Modular Job Sources (`src/sources/`):** One adapter file per site with a shared HTTP client and explicit status reporting (`success`, `empty`, `blocked`, `timeout`, `error`). Includes LinkedIn, RemoteOK, Remotive, Himalayas, We Work Remotely, Arbeitnow, Rozee.pk (Pakistan), and user-configurable **Greenhouse, Lever, and Ashby** company career pages. Never bypasses CAPTCHAs or widens filters silently.
-- **Editable Profile & Multi-Query / Multi-Location Search:** Correct your detected field, seniority, skills, locations (including Remote), and queries before searching.
-- **Transparent Verifiable Scoring (`src/scoring.py`):**
-  - Formula: `0.45 * skills + 0.25 * experience + 0.15 * level + 0.15 * location`
-  - Canonical skill normalization (`JS` -> `JavaScript`, `MS Excel` -> `Excel`, `GA4` -> `Google Analytics`, etc.)
-  - Verbatim quote verification against the actual job description
-  - Honest labeling of keyword fallback estimates (never disguised as AI verdicts)
-  - Strict separation of **Top Matches (`>= min_match`)** vs. **Other Possibilities (`< min_match`)**
-- **Career Toolkit (`src/career_tools.py`):** CV Health Check, Before/After Tailored CV Draft (never invents skills), Cover Letter & Email Drafts (English & Urdu, tone & length controls), Skill Gap Report with project ideas, Interview Practice with answer feedback, Application Tracker, and a 2-minute CV Builder.
-- **Security & Privacy (`src/security.py`, `src/database.py`):** User accounts & session isolation, prompt-injection delimiters, http/https-only URLs, CSV formula-injection escaping, scam-signal warnings, automatic CV TTL deletion, "Delete All My Data", and server-side SMTP automatically disabled when `PUBLIC_MODE=true`.
-- **Accessible & Bilingual UI:** Warm charcoal & amber high-contrast interface, keyboard accessible, mobile-friendly, and **English + Urdu (RTL)** toggle.
+## Quick Start (One Command)
 
-## Measured Evaluation Results (`eval/run_eval.py`)
-
-Evaluated on 50 labelled cross-industry CV-job pairs (`eval/sample_dataset.jsonl`, covering AI, Accounting, Marketing, Teaching, and Mechanical Engineering):
-
-| Ranking Method | Precision@10 | NDCG@10 |
-| :--- | :---: | :---: |
-| Keyword Overlap Baseline | 0.5 | 0.997 |
-| Embedding / TF-IDF + Weighted Formula | 0.5 | 0.997 |
-
-Run the evaluation or label your own pairs:
+### Option A: Local Python
 ```bash
-python eval/run_eval.py
-python eval/label_tool.py eval/sample_dataset.jsonl
-```
-
-## Quick Start
-
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate | macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env
-# Add GEMINI_API_KEY in .env (or set LLM_PROVIDER=ollama / LLM_PROVIDER=mock)
-uvicorn server:app --reload --port 8000
+# Set GEMINI_API_KEY (or LLM_PROVIDER=mock for offline testing)
+uvicorn server:app --reload
 ```
 
-Open **http://127.0.0.1:8000**.
+### Option B: Docker Compose (App + PostgreSQL + Redis)
+```bash
+cp .env.example .env
+docker compose up --build
+```
 
-## Testing & Quality Checks
+## Running Quality Checks & Evaluation
 
 ```bash
-pytest -v
-ruff check src server.py tests eval
+ruff check .
 mypy src server.py
+LLM_PROVIDER=mock pytest -q
 ```
 
-## Docker Deployment
-
+To run the offline ranking benchmark (after restoring your local `eval/sample_dataset.jsonl`):
 ```bash
-docker build -t jobhunt-ai .
-docker run -p 8000:8000 -e GEMINI_API_KEY=your_key -e PUBLIC_MODE=true jobhunt-ai
+python -m eval.run_eval eval/sample_dataset.jsonl
 ```
+
+## Key Production Upgrades Included
+- **Privacy & History Cleanup:** `.gitignore` ignores `data/*.db*`; `Delete All My Data` now purges user-scoped `llm_cache`, `match_feedback`, and `seen_jobs` rows too. See `PHASE0_AND_SETUP_INSTRUCTIONS.md` for stripping `data/jobhunt.db` from GitHub history.
+- **Whole-Term & Multilingual Skill Matching:** Properly handles `C`, `C++`, `C#`, `R`, `Go`, `.NET`, semantic skill clusters, and Urdu/Roman Urdu aliases without substring false positives.
+- **Indeed Country Detection Fix:** Correctly maps US state abbreviations (`San Jose, CA`, `Indianapolis, IN`) to USA and avoids mapping unknown countries to USA.
+- **Embedding Batching:** Automatically chunks Gemini `embed_texts` calls into batches of `<= 100`.
+- **Hardened Security:** Refuses startup in `PUBLIC_MODE=true` with a default/missing `APP_SECRET`, enforces IP + session rate limiting, rejects non-expiring legacy tokens, and blocks private/loopback SSRF URLs.
+- **Tailored CV Verifier:** `/api/jobs/verify-tailored-cv` flags ungrounded skills, numbers, and employers.
+- **User Features:** Consent-gated `/api/feedback`, `/api/health/sources`, `/api/analytics/skill-demand`, and unseen-job filtering.
+
+## Known Limits
+- In-memory `RunManager` and `SlidingWindowRateLimiter` are designed for single-worker deployments; multi-worker horizontal scaling requires wiring the Redis service included in `docker-compose.yml`.
+- `eval/sample_dataset.jsonl` is not bundled in this repo because it was previously excluded by `.gitignore`; restore your local labelled copy to reproduce benchmark metrics.
+- Public job scraping adapters depend on third-party HTML/API structures and should be used in accordance with each site's terms of service.

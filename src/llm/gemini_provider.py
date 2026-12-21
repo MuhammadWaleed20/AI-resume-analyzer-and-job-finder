@@ -9,7 +9,8 @@ from typing import Any
 from src.llm.base import LLMProvider
 
 logger = logging.getLogger(__name__)
-FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
+FALLBACK_MODELS = ["gemini-2.5-flash-lite", "gemini-2.0-flash-lite"]
+MAX_EMBED_BATCH_SIZE = 100
 
 
 def _is_retryable(exc: Exception) -> bool:
@@ -23,11 +24,12 @@ class GeminiProvider(LLMProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-3.5-flash-lite",
-        embed_model: str = "text-embedding-004",
+        model: str = "gemini-2.5-flash-lite",
+        embed_model: str = "gemini-embedding-001",
         db: Any | None = None,
+        user_id: str = "",
     ) -> None:
-        super().__init__(model=model, db=db)
+        super().__init__(model=model, db=db, user_id=user_id)
         self.api_key = api_key.strip()
         self.embed_model = embed_model
         self._client: Any | None = None
@@ -69,15 +71,20 @@ class GeminiProvider(LLMProvider):
         raise RuntimeError(f"All Gemini models failed: {last_err}")
 
     def embed_texts(self, texts: list[str]) -> list[list[float]] | None:
+        """Embed texts in batches of <= 100 (Gemini batchEmbedContents API limit)."""
         if not self.api_key or not texts:
             return None
         try:
             client = self._get_client()
-            resp = client.models.embed_content(model=self.embed_model, contents=texts)
-            embeddings = getattr(resp, "embeddings", None)
-            if not embeddings:
-                return None
-            return [list(e.values) for e in embeddings]
+            all_vectors: list[list[float]] = []
+            for i in range(0, len(texts), MAX_EMBED_BATCH_SIZE):
+                chunk = texts[i : i + MAX_EMBED_BATCH_SIZE]
+                resp = client.models.embed_content(model=self.embed_model, contents=chunk)
+                embeddings = getattr(resp, "embeddings", None)
+                if not embeddings or len(embeddings) != len(chunk):
+                    return None
+                all_vectors.extend(list(e.values) for e in embeddings)
+            return all_vectors
         except Exception as exc:
             logger.warning("Gemini embeddings unavailable, falling back to local TF-IDF: %s", exc)
             return None

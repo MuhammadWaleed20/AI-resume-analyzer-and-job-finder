@@ -9,6 +9,7 @@ from src.models import JobItem, SourceStatus
 def test_end_to_end_flow_and_public_mode_smtp_block(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "mock")
     monkeypatch.setenv("PUBLIC_MODE", "true")
+    monkeypatch.setenv("APP_SECRET", "test-public-mode-secret-key-123456")
     db_file = str(tmp_path / "test.db")
     app = create_app(db_path=db_file)
     client = TestClient(app)
