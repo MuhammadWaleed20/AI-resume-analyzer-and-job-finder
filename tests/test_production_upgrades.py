@@ -73,6 +73,7 @@ def test_delete_all_user_data_purges_llm_cache(tmp_path):
 
 
 def test_public_mode_refuses_default_or_missing_secret(monkeypatch, tmp_path):
+    monkeypatch.setattr("src.config._load_env_file", lambda: None)
     monkeypatch.setenv("PUBLIC_MODE", "true")
     monkeypatch.delenv("APP_SECRET", raising=False)
     reset_settings_cache()
